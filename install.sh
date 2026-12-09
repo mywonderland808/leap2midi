@@ -102,6 +102,17 @@ if [ "$SKIP_TRACKER" -eq 0 ]; then
   id leap >/dev/null 2>&1 || sudo useradd --system --gid plugdev --no-create-home --home-dir /nonexistent leap
   sudo usermod -aG plugdev "$USER" || true
 
+  echo "==> Installing service configuration (requires sudo)"
+  sudo mkdir -p /etc/ultraleap /var/log/ultraleap /etc/ld.so.conf.d
+  if [ -f root/etc/ultraleap/hand_tracker_config.json ]; then
+    sudo install -m 0644 -o leap -g plugdev root/etc/ultraleap/hand_tracker_config.json /etc/ultraleap/hand_tracker_config.json
+  fi
+  sudo install -m 0644 -o leap -g plugdev "$REPO/config/analytics_config.json" /etc/ultraleap/analytics_config.json
+  sudo chown leap:plugdev /etc/ultraleap /var/log/ultraleap
+  INSTALLED_LIBDIR="$PREFIX/$(dirname "${LIB#root/}")"
+  echo "$INSTALLED_LIBDIR" | sudo tee /etc/ld.so.conf.d/leap2midi.conf >/dev/null
+  sudo ldconfig
+
   echo "==> Installing udev rule (requires sudo)"
   sudo install -m 0644 "$REPO/udev/99-leap2midi.rules" /etc/udev/rules.d/99-leap2midi.rules
   sudo udevadm control --reload-rules
@@ -110,7 +121,12 @@ if [ "$SKIP_TRACKER" -eq 0 ]; then
   INSTALLED_BIN="$PREFIX/${SERVICE_BIN#root/}"
   UNIT_TMP="$WORK/ultraleap-hand-tracking-service.service"
   if [ -n "$VENDOR_UNIT" ] && [ -f "$VENDOR_UNIT" ]; then
-    awk -v exe="$INSTALLED_BIN" '/^ExecStart=/ { print "ExecStart=" exe; next } { print }' "$VENDOR_UNIT" > "$UNIT_TMP"
+    awk -v exe="$INSTALLED_BIN" '
+      /^ExecStart=/ { print "ExecStart=" exe; next }
+      /^User=/      { print "User=leap"; next }
+      /^Group=/     { print "Group=plugdev"; next }
+      { print }
+    ' "$VENDOR_UNIT" > "$UNIT_TMP"
   else
     awk -v exe="$INSTALLED_BIN" '{ gsub(/@EXEC@/, exe); print }' "$REPO/systemd/ultraleap-hand-tracking-service.service.in" > "$UNIT_TMP"
   fi
