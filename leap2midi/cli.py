@@ -35,6 +35,13 @@ def _parser() -> argparse.ArgumentParser:
         metavar="NAME",
         help="create a virtual MIDI output port; repeatable; replaces config virtual ports",
     )
+    parser.add_argument(
+        "--hand",
+        action="append",
+        choices=["L", "R"],
+        metavar="HAND",
+        help="only map this hand (L or R); repeatable; replaces config hands",
+    )
     parser.add_argument("--channel-left", type=int, help="MIDI channel for the left hand (1-16)")
     parser.add_argument("--channel-right", type=int, help="MIDI channel for the right hand (1-16)")
     parser.add_argument("--mode", help="tracking mode: Desktop, HMD or ScreenTop")
@@ -77,6 +84,8 @@ def main(argv: list[str] | None = None) -> int:
         cfg.ports = args.port
     if args.virtual:
         cfg.virtual_ports = args.virtual
+    if args.hand:
+        cfg.hands = args.hand
     if args.channel_left is not None:
         cfg.channel_left = args.channel_left
     if args.channel_right is not None:
@@ -124,6 +133,8 @@ def main(argv: list[str] | None = None) -> int:
     def on_frame(hands) -> None:
         seen: set[str] = set()
         for label, hand in hands:
+            if label not in cfg.hands:
+                continue
             if float(hand.confidence) < cfg.min_confidence:
                 continue
             seen.add(label)

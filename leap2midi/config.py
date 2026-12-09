@@ -23,6 +23,7 @@ def default_config_path() -> Path:
 class Config:
     ports: list[str] = field(default_factory=list)
     virtual_ports: list[str] = field(default_factory=list)
+    hands: list[str] = field(default_factory=lambda: ["L", "R"])
     channel_left: int = 1
     channel_right: int = 2
     mode: str = "Desktop"
@@ -46,6 +47,8 @@ class Config:
             value = getattr(self, name)
             if not 1 <= value <= 16:
                 raise ValueError(f"{name} must be between 1 and 16, got {value}")
+        if not self.hands or any(h not in {"L", "R"} for h in self.hands):
+            raise ValueError("midi.hands must be a non-empty list of 'L' and/or 'R'")
         if self.mode not in {"Desktop", "HMD", "ScreenTop"}:
             raise ValueError(
                 f"tracker.mode must be Desktop, HMD or ScreenTop, got {self.mode!r}"
@@ -94,6 +97,8 @@ def load_config(path: Path | None = None) -> Config:
         cfg.ports = [str(p) for p in midi["ports"]]
     if "virtual" in midi:
         cfg.virtual_ports = [str(p) for p in midi["virtual"]]
+    if "hands" in midi:
+        cfg.hands = [str(h).upper() for h in midi["hands"]]
     for key in ("channel_left", "channel_right"):
         if key in midi:
             setattr(cfg, key, int(midi[key]))

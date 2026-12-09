@@ -25,6 +25,7 @@ class ConfigTests(unittest.TestCase):
 [midi]
 ports = ["Test MIDI Port"]
 virtual = ["Leap2MIDI"]
+hands = ["L"]
 channel_left = 3
 channel_right = 4
 [tracker]
@@ -47,6 +48,7 @@ channel = 5
             cfg = load_config(path)
         self.assertEqual(cfg.ports, ["Test MIDI Port"])
         self.assertEqual(cfg.virtual_ports, ["Leap2MIDI"])
+        self.assertEqual(cfg.hands, ["L"])
         self.assertEqual((cfg.channel_left, cfg.channel_right), (3, 4))
         self.assertEqual(cfg.mode, "HMD")
         self.assertEqual(cfg.limits["x"], (-100.0, 100.0))
@@ -59,6 +61,10 @@ channel = 5
             Config(channel_left=17).validate()
         with self.assertRaises(ValueError):
             Config(mode="Invalid").validate()
+        with self.assertRaises(ValueError):
+            Config(hands=[]).validate()
+        with self.assertRaises(ValueError):
+            Config(hands=["X"]).validate()
         with self.assertRaises(ValueError):
             Config(smoothing=2.0).validate()
         with self.assertRaises(ValueError):
