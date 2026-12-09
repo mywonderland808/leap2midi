@@ -30,11 +30,12 @@ sudo ./install-udev.sh
 - Python environment and vendored bindings: this repo's `.venv`
 - config: `~/.config/leap2midi/config.toml` and `~/.config/ultraleap/`
 - launcher: `~/.local/bin/leap2midi`
-- optional user unit: `~/.config/systemd/user/leap2midi-tracker.service`
+- config: `~/.config/leap2midi/config.toml` (created with no ports set)
 
-No system service is installed. The launcher starts `leapd` automatically when
-you run the app and stops it when the app exits. If you prefer auto-start at
-login, enable the optional user unit with
+No system service is installed, and the optional user unit is **not** written by
+default. The launcher starts `leapd` automatically when you run the app and
+stops it when the app exits. If you later want auto-start at login, run
+`./install.sh --with-user-unit` and then
 `systemctl --user enable --now leap2midi-tracker`.
 
 The only root step is `install-udev.sh`, which installs the corrected udev rule
@@ -64,8 +65,10 @@ YOUR.APP.ID --device=all`.
 
 ## Configuration
 
-Copy `config.example.toml` to `~/.config/leap2midi/config.toml`. CLI flags
-override config values. See `leap2midi --list-signals` for all signal keys.
+A starter config already exists at `~/.config/leap2midi/config.toml` (same as
+`config.example.toml`) with **no ports set** — monitor-only until you fill in
+`[midi] ports` or use CLI flags. CLI flags override config values. See
+`leap2midi --list-signals` for all signal keys.
 
 Default mapping uses left hand on channel 1, right hand on channel 2:
 

@@ -11,21 +11,24 @@ CACHE="$HOME/.cache/leap2midi"
 USER_CONFIG="$HOME/.config/ultraleap"
 SOURCE="hyperion"
 SKIP_TRACKER=0
+WITH_USER_UNIT=0
 
 GEMINI_URL='https://web.archive.org/web/20260124060130id_/https://repo.ultraleap.com/apt/pool/main/u/ultraleap-hand-tracking-service/ultraleap-hand-tracking-service_5.17.1.0-a9f25232-1.0_amd64.deb'
 HYPERION_URL='https://s3.eu-west-1.amazonaws.com/downloads.ultraleap.com/software/tracking-software/6.2.0/tracking-software-linux-x64-6.2.0.deb'
 
 usage() {
-  echo "Usage: $0 [--source hyperion|gemini] [--skip-tracker]"
+  echo "Usage: $0 [--source hyperion|gemini] [--skip-tracker] [--with-user-unit]"
   echo
   echo "Everything is installed under ~/.local/share/leap2midi and this repo's .venv."
   echo "Afterwards run once in a terminal: sudo ./install-udev.sh"
+  echo "--with-user-unit writes an optional systemd --user unit (off by default)."
 }
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --source) SOURCE="${2:?missing value}"; shift 2 ;;
     --skip-tracker) SKIP_TRACKER=1; shift ;;
+    --with-user-unit) WITH_USER_UNIT=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -138,23 +141,25 @@ CFI="$REPO/vendor/leapc-python-bindings/leapc-cffi/src/leapc_cffi"
 
 BIN="$SDK_ROOT/usr/bin/leapd"
 
-echo "==> Writing optional user systemd unit"
-mkdir -p "$HOME/.config/systemd/user"
-{
-  echo '[Unit]'
-  echo 'Description=Ultraleap tracker for leap2midi'
-  echo ''
-  echo '[Service]'
-  echo 'Type=simple'
-  echo "Environment=\"LD_LIBRARY_PATH=$(dirname "$LIB")\""
-  echo 'Environment="LIBTRACK_EULA_ALWAYS_ACCEPTED=1"'
-  echo 'Environment="LIBTRACK_DISABLE_CRASH_REPORTING=1"'
-  echo "ExecStart=\"$BIN\""
-  echo 'Restart=on-failure'
-  echo ''
-  echo '[Install]'
-  echo 'WantedBy=default.target'
-} > "$HOME/.config/systemd/user/leap2midi-tracker.service"
+if [ "$WITH_USER_UNIT" -eq 1 ]; then
+  echo "==> Writing optional user systemd unit"
+  mkdir -p "$HOME/.config/systemd/user"
+  {
+    echo '[Unit]'
+    echo 'Description=Ultraleap tracker for leap2midi'
+    echo ''
+    echo '[Service]'
+    echo 'Type=simple'
+    echo "Environment=\"LD_LIBRARY_PATH=$(dirname "$LIB")\""
+    echo 'Environment="LIBTRACK_EULA_ALWAYS_ACCEPTED=1"'
+    echo 'Environment="LIBTRACK_DISABLE_CRASH_REPORTING=1"'
+    echo "ExecStart=\"$BIN\""
+    echo 'Restart=on-failure'
+    echo ''
+    echo '[Install]'
+    echo 'WantedBy=default.target'
+  } > "$HOME/.config/systemd/user/leap2midi-tracker.service"
+fi
 
 echo "==> Creating launcher in ~/.local/bin"
 SITE="$("$VENV/bin/python" -c 'import site; print(site.getsitepackages()[0])')"
