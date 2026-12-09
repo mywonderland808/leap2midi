@@ -8,7 +8,7 @@ DATA="$HOME/.local/share/leap2midi"
 SDK_ROOT="$DATA/ultraleap"
 VENV="$REPO/.venv"
 CACHE="$HOME/.cache/leap2midi"
-USER_CONFIG="$HOME/.config/ultraleap"
+USER_CONFIG="${XDG_DATA_HOME:-$HOME/.local/share}/ultraleap"
 SOURCE="hyperion"
 SKIP_TRACKER=0
 WITH_USER_UNIT=0
@@ -104,8 +104,8 @@ if [ "$SKIP_TRACKER" -eq 0 ]; then
 
   echo "==> Writing user configuration to $USER_CONFIG"
   mkdir -p "$USER_CONFIG"
-  # Use our template (adds EULA acceptance) rather than the raw vendor config.
-  cp "$REPO/config/hand_tracker_config.json" "$USER_CONFIG/hand_tracker_config.json"
+  # Hyperion reads XDG_DATA_HOME/ultraleap; EULA acceptance lives here.
+  cp "$REPO/config/control_panel_config.json" "$USER_CONFIG/control_panel_config.json"
   cp "$REPO/config/analytics_config.json" "$USER_CONFIG/analytics_config.json"
 else
   echo "==> --skip-tracker: locating existing LeapC SDK"

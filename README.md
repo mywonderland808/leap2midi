@@ -28,7 +28,7 @@ sudo ./install-udev.sh
 
 - tracker runtime: `~/.local/share/leap2midi/ultraleap`
 - Python environment and vendored bindings: this repo's `.venv`
-- config: `~/.config/leap2midi/config.toml` and `~/.config/ultraleap/`
+- config: `~/.config/leap2midi/config.toml` and `~/.local/share/ultraleap/`
 - launcher: `~/.local/bin/leap2midi`
 - config: `~/.config/leap2midi/config.toml` (created with no ports set)
 
