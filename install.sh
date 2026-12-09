@@ -117,6 +117,7 @@ if [ "$SKIP_TRACKER" -eq 0 ]; then
     echo "    Tracker already running; using it."
   else
     LD_LIBRARY_PATH="$EULA_LIBDIR" LIBTRACK_EULA_ALWAYS_ACCEPTED=true \
+      LIBTRACK_LDAT_DIR="$SDK_ROOT/usr/share/ultraleap" \
       "$EULA_BIN" > "$EULA_LOG" 2>&1 &
     EULA_SERVICE_PID=$!
     i=0
@@ -182,6 +183,7 @@ if [ "$WITH_USER_UNIT" -eq 1 ]; then
     echo "Environment=\"LD_LIBRARY_PATH=$(dirname "$LIB")\""
     echo 'Environment="LIBTRACK_EULA_ALWAYS_ACCEPTED=true"'
     echo 'Environment="LIBTRACK_DISABLE_CRASH_REPORTING=1"'
+    echo "Environment=\"LIBTRACK_LDAT_DIR=$SDK_ROOT/usr/share/ultraleap\""
     echo "ExecStart=\"$BIN\""
     echo 'Restart=on-failure'
     echo ''
@@ -203,6 +205,7 @@ LAUNCHER="$HOME/.local/bin/leap2midi"
   echo "export LD_LIBRARY_PATH=\"$LIBDIR\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}\""
   echo 'export LIBTRACK_EULA_ALWAYS_ACCEPTED=true'
   echo 'export LIBTRACK_DISABLE_CRASH_REPORTING=1'
+  echo "export LIBTRACK_LDAT_DIR=\"$SDK_ROOT/usr/share/ultraleap\""
   echo "BIN=\"$BIN\""
   echo "LOG=\"$LOG\""
   echo 'TRACKER_PID=""'
