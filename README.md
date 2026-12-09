@@ -176,3 +176,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 MIT for this project. `vendor/leapc-python-bindings` is Apache-2.0 (see its
 `SOURCE.md`). The Ultraleap tracking service is proprietary and downloaded at
 install time under Ultraleap's own EULA.
+
+Leap Motion and Ultraleap are trademarks of their respective owners. This
+project is not affiliated with, endorsed by, or sponsored by Ultraleap.
