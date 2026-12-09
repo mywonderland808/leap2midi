@@ -9,36 +9,32 @@ SDK_ROOT="$DATA/ultraleap"
 VENV="$REPO/.venv"
 CACHE="$HOME/.cache/leap2midi"
 USER_CONFIG="${XDG_DATA_HOME:-$HOME/.local/share}/ultraleap"
-SOURCE="hyperion"
 SKIP_TRACKER=0
 WITH_USER_UNIT=0
+PRUNE_CACHE=0
 
-GEMINI_URL='https://web.archive.org/web/20260124060130id_/https://repo.ultraleap.com/apt/pool/main/u/ultraleap-hand-tracking-service/ultraleap-hand-tracking-service_5.17.1.0-a9f25232-1.0_amd64.deb'
 HYPERION_URL='https://s3.eu-west-1.amazonaws.com/downloads.ultraleap.com/software/tracking-software/6.2.0/tracking-software-linux-x64-6.2.0.deb'
 
 usage() {
-  echo "Usage: $0 [--source hyperion|gemini] [--skip-tracker] [--with-user-unit]"
+  echo "Usage: $0 [--skip-tracker] [--with-user-unit] [--prune-cache]"
   echo
   echo "Everything is installed under ~/.local/share/leap2midi and this repo's .venv."
   echo "Afterwards run once in a terminal: sudo ./install-udev.sh"
   echo "--with-user-unit writes an optional systemd --user unit (off by default)."
+  echo "--prune-cache   delete cached .debs after install (checksums are kept)."
 }
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --source) SOURCE="${2:?missing value}"; shift 2 ;;
     --skip-tracker) SKIP_TRACKER=1; shift ;;
     --with-user-unit) WITH_USER_UNIT=1; shift ;;
+    --prune-cache) PRUNE_CACHE=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
   esac
 done
 
-case "$SOURCE" in
-  gemini) URL="$GEMINI_URL" ;;
-  hyperion) URL="$HYPERION_URL" ;;
-  *) echo "Invalid --source: $SOURCE" >&2; exit 2 ;;
-esac
+URL="$HYPERION_URL"
 
 if [ "$(uname -m)" != "x86_64" ]; then
   echo "Only x86_64 is supported (vendor ships amd64 binaries)." >&2
@@ -49,12 +45,12 @@ for cmd in curl ar tar python3 awk sha256sum pgrep; do
 done
 
 mkdir -p "$CACHE" "$DATA"
-DEB="$CACHE/$SOURCE.deb"
-SHA_FILE="$CACHE/$SOURCE.sha256"
+DEB="$CACHE/hyperion.deb"
+SHA_FILE="$CACHE/hyperion.sha256"
 
 if [ "$SKIP_TRACKER" -eq 0 ]; then
   if [ ! -s "$DEB" ]; then
-    echo "==> Downloading $SOURCE tracking package (~700-900 MB) to $DEB"
+    echo "==> Downloading official Hyperion tracking package (~875 MB) to $DEB"
     curl -fL --retry 3 -C - -o "$DEB" "$URL"
   fi
   ACTUAL="$(sha256sum "$DEB" | awk '{print $1}')"
@@ -224,6 +220,11 @@ LAUNCHER="$HOME/.local/bin/leap2midi"
   echo 'exit $STATUS'
 } > "$LAUNCHER"
 chmod +x "$LAUNCHER"
+
+if [ "$PRUNE_CACHE" -eq 1 ]; then
+  echo "==> Pruning cached .deb files (checksums kept)"
+  find "$CACHE" -maxdepth 1 -type f -name '*.deb' -delete 2>/dev/null || true
+fi
 
 echo
 echo "Done. Next, run this once in a terminal (needs root):"

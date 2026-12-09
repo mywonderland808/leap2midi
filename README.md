@@ -11,8 +11,7 @@ in the config, the tool runs in monitor-only mode and sends no MIDI.
 - Linux x86_64, Python 3.10+ (tested on CachyOS / Python 3.14)
 - The official Ultraleap Hyperion 6.2 Linux package (verified: it detects the
   original `f182:0003` controller). `install.sh` fetches it from Ultraleap's
-  own S3 download server; no AUR package is required. Gemini 5.17 from a public
-  archive remains available as `--source gemini` fallback.
+  own S3 download server; no AUR package is required.
 - `python-mido`, `python-rtmidi` (Arch repos), and the vendored Apache-2.0
   `leapc-python-bindings` in `vendor/`.
 
@@ -28,14 +27,19 @@ sudo ./install-udev.sh
 
 - tracker runtime: `~/.local/share/leap2midi/ultraleap`
 - Python environment and vendored bindings: this repo's `.venv`
-- config: `~/.config/leap2midi/config.toml` and `~/.local/share/ultraleap/`
+- cache: `~/.cache/leap2midi/hyperion.deb` (kept for offline reinstall)
 - launcher: `~/.local/bin/leap2midi`
-- config: `~/.config/leap2midi/config.toml` (created with no ports set)
+- config: `~/.config/leap2midi/config.toml` (created with no ports set) and `~/.local/share/ultraleap/`
 
 `install.sh` also accepts the Ultraleap EULA non-interactively via
 `leapctl eula -y` (required before the service will stream hand data), and sets
 `LIBTRACK_LDAT_DIR` so the service finds its 13 tracking models under the
 user-local install path instead of the hardcoded `/usr/share/ultraleap`.
+
+The downloaded `.deb` stays in `~/.cache/leap2midi/` for offline reinstall.
+Run `./install.sh --prune-cache` after a successful install to delete cached
+`.deb` files; checksums are kept so the next download is still verified.
+`uninstall.sh` removes the whole cache.
 
 No system service is installed, and the optional user unit is **not** written by
 default. The launcher starts `leapd` automatically when you run the app and
