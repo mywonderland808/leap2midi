@@ -6,16 +6,19 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DATA="$HOME/.local/share/leap2midi"
 XDG_DATA="${XDG_DATA_HOME:-$HOME/.local/share}/ultraleap"
+CACHE="$HOME/.cache/leap2midi"
 KEEP_CONFIG=0
+CACHE_ONLY=0
 YES=0
 DRY=0
 
 usage() {
-  echo "Usage: $0 [--dry-run] [--yes] [--keep-config]"
+  echo "Usage: $0 [--dry-run] [--yes] [--keep-config] [--cache-only]"
   echo
   echo "  --dry-run     print what would be removed, change nothing"
   echo "  --yes         skip the confirmation prompt"
   echo "  --keep-config keep ~/.config/leap2midi/config.toml"
+  echo "  --cache-only  only prune cached .debs (checksums kept); leave install intact"
   echo
   echo "The udev rule needs a separate root step: sudo ./uninstall-udev.sh"
 }
@@ -25,17 +28,38 @@ while [ $# -gt 0 ]; do
     --dry-run) DRY=1; shift ;;
     --yes) YES=1; shift ;;
     --keep-config) KEEP_CONFIG=1; shift ;;
+    --cache-only) CACHE_ONLY=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
   esac
 done
+
+if [ "$CACHE_ONLY" -eq 1 ]; then
+  echo "leap2midi cache prune"
+  echo "  cache: $CACHE"
+  if [ "$DRY" -eq 1 ]; then
+    echo "WOULD remove cached .deb files in $CACHE (checksums kept)"
+    echo "Dry run complete; nothing was changed."
+    exit 0
+  fi
+  if [ "$YES" -eq 0 ]; then
+    read -r -p "Remove cached .debs? [y/N] " answer
+    case "$answer" in
+      y|Y|yes|YES) ;;
+      *) echo "Aborted."; exit 0 ;;
+    esac
+  fi
+  find "$CACHE" -maxdepth 1 -type f -name '*.deb' -delete 2>/dev/null || true
+  echo "Pruned cached .debs; checksums kept. The rest of the install was untouched."
+  exit 0
+fi
 
 echo "leap2midi uninstall"
 echo "  repo:        $REPO"
 echo "  tracker:     $DATA"
 echo "  vendor cfg:  $XDG_DATA"
 echo "  launcher:    $HOME/.local/bin/leap2midi"
-echo "  cache:       $HOME/.cache/leap2midi"
+echo "  cache:       $CACHE"
 echo "  app config:  $HOME/.config/leap2midi $([ "$KEEP_CONFIG" -eq 1 ] && echo '(kept)' || echo '(removed)')"
 
 if [ "$DRY" -eq 0 ] && [ "$YES" -eq 0 ]; then
@@ -89,7 +113,7 @@ remove_path \
   "$DATA" \
   "$XDG_DATA" \
   "$HOME/.config/ultraleap" \
-  "$HOME/.cache/leap2midi"
+  "$CACHE"
 
 if [ "$KEEP_CONFIG" -eq 0 ]; then
   remove_path "$HOME/.config/leap2midi"

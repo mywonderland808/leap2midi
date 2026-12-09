@@ -95,12 +95,15 @@ with an EMA, filtered by a deadzone, and rate-limited to `max_hz`.
 ## Uninstall
 
 ```bash
-./uninstall.sh --dry-run     # preview, changes nothing
-./uninstall.sh               # removes user-local files (prompts)
-sudo ./uninstall-udev.sh     # removes the udev rule
+./uninstall.sh --dry-run          # preview, changes nothing
+./uninstall.sh                    # removes user-local files (prompts)
+./uninstall.sh --cache-only       # only prune cached .debs, keep checksums
+sudo ./uninstall-udev.sh          # removes the udev rule
 ```
 
-`--keep-config` preserves `~/.config/leap2midi/config.toml` when reinstalling.
+`--cache-only` leaves the working install intact and is equivalent to
+`install.sh --prune-cache`, but without reinstalling. `--keep-config` preserves
+`~/.config/leap2midi/config.toml` when reinstalling.
 The repository itself is not deleted. The uninstaller stops a running tracker,
 removes the launcher, tracker runtime, configs, cache, venv and generated build
 artifacts. The udev rule is handled separately because it requires root.
