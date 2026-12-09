@@ -3,7 +3,7 @@
 # MIDI ports are intentionally unset: with no ports the app only monitors.
 
 [midi]
-ports = []          # e.g. ["mio10 DIN 1", "mio10 HST 5-10"]
+ports = []          # e.g. ["Your MIDI Port"] — see leap2midi --list-ports
 virtual = []        # e.g. ["Leap2MIDI"] for your DAW to subscribe to
 channel_left = 1
 channel_right = 2

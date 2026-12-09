@@ -23,7 +23,7 @@ class ConfigTests(unittest.TestCase):
     def test_load_config(self):
         content = """
 [midi]
-ports = ["mio10 DIN 1"]
+ports = ["Test MIDI Port"]
 virtual = ["Leap2MIDI"]
 channel_left = 3
 channel_right = 4
@@ -45,7 +45,7 @@ channel = 5
             path = Path(tmp) / "config.toml"
             path.write_text(content, encoding="utf-8")
             cfg = load_config(path)
-        self.assertEqual(cfg.ports, ["mio10 DIN 1"])
+        self.assertEqual(cfg.ports, ["Test MIDI Port"])
         self.assertEqual(cfg.virtual_ports, ["Leap2MIDI"])
         self.assertEqual((cfg.channel_left, cfg.channel_right), (3, 4))
         self.assertEqual(cfg.mode, "HMD")

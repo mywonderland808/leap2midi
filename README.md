@@ -1,8 +1,8 @@
 # leap2midi
 
 A small CLI that turns hand tracking from an **original Leap Motion Controller**
-(USB `f182:0003`) into MIDI — for hardware synths via an mio10, for your DAW
-Studio, or for any other MIDI-capable software.
+(USB `f182:0003`) into MIDI — for hardware synths, DAWs,
+or any other MIDI-capable software.
 
 There is **no default MIDI destination**: without `--port` / `--virtual` or a
 config entry, the app runs in monitor-only mode and sends no MIDI.
@@ -21,7 +21,7 @@ config entry, the app runs in monitor-only mode and sends no MIDI.
 ## Requirements
 
 - **Linux x86_64** with glibc (the vendor binary is amd64 only; ARM is not
-  supported). Tested on CachyOS; the `.deb` is extracted, so no `dpkg` is
+  supported). Tested on Arch/CachyOS; the `.deb` is extracted, so no `dpkg` is
   needed and any glibc x86_64 distro should work.
 - **Python 3.11+** (`config.py` uses `tomllib`).
 - An original Leap Motion Controller (`f182:0003`). Leap Motion Controller 2,
@@ -76,11 +76,11 @@ systemctl --user enable --now leap2midi-tracker
 ## Run
 
 ```bash
-leap2midi --list-ports
+leap2midi --list-ports                         # find your port name first
 leap2midi --debug                              # monitor only
-leap2midi --port "mio10 DIN 1"                 # hardware synth
+leap2midi --port "Your MIDI Port"              # hardware synth
 leap2midi --virtual Leap2MIDI                  # virtual port for your DAW
-leap2midi --port "mio10 DIN 1" --virtual Leap2MIDI
+leap2midi --port "Your MIDI Port" --virtual Leap2MIDI
 ```
 
 In your DAW, add a MIDI input device and select `Leap2MIDI`, then map incoming
