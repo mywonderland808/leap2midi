@@ -1,8 +1,8 @@
 # leap2midi
 
 A small CLI that turns hand tracking from an **original Leap Motion Controller**
-(USB `f182:0003`) into MIDI — for hardware synths, DAWs,
-or any other MIDI-capable software.
+(USB `f182:0003`) into MIDI — for hardware synths, DAWs, or any other
+MIDI-capable software.
 
 There is **no default MIDI destination**: without `--port` / `--virtual` or a
 config entry, the app runs in monitor-only mode and sends no MIDI.
@@ -84,12 +84,8 @@ leap2midi --port "Your MIDI Port" --virtual Leap2MIDI
 ```
 
 In your DAW, add a MIDI input device and select `Leap2MIDI`, then map incoming
-CCs/notes as usual. If the Flatpak sandbox cannot see the virtual port, check
-`aconnect -l` and, if needed, run:
-
-```bash
-flatpak override --user YOUR.APP.ID --device=all
-```
+CCs/notes as usual. If the application cannot see the virtual port, check
+`aconnect -l` and grant that application access to ALSA MIDI devices as needed.
 
 ## CLI flags
 
@@ -141,8 +137,8 @@ with an EMA, filtered by a deadzone, and rate-limited to `max_hz`.
   --accept-eula` or `sudo ./install-udev.sh` as indicated.
 - **No MIDI messages:** run `leap2midi --list-ports` and verify the exact port
   name in your config or `--port` flag.
-- **DAW cannot see the port:** check `aconnect -l`; grant the Flatpak sandbox
-  access if needed (see above).
+- **DAW cannot see the port:** check `aconnect -l`; grant the application access
+  to ALSA MIDI devices if needed.
 - **Device not detected after boot:** replug the controller or log out/in so
   the udev `uaccess` tag is reapplied.
 
