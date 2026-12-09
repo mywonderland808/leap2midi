@@ -104,9 +104,8 @@ if [ "$SKIP_TRACKER" -eq 0 ]; then
 
   echo "==> Writing user configuration to $USER_CONFIG"
   mkdir -p "$USER_CONFIG"
-  if [ -f root/etc/ultraleap/hand_tracker_config.json ]; then
-    cp root/etc/ultraleap/hand_tracker_config.json "$USER_CONFIG/hand_tracker_config.json"
-  fi
+  # Use our template (adds EULA acceptance) rather than the raw vendor config.
+  cp "$REPO/config/hand_tracker_config.json" "$USER_CONFIG/hand_tracker_config.json"
   cp "$REPO/config/analytics_config.json" "$USER_CONFIG/analytics_config.json"
 else
   echo "==> --skip-tracker: locating existing LeapC SDK"
