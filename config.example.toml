@@ -32,5 +32,5 @@ speed = [0.0, 2000.0]
 #
 # [signals.pitch]
 # enabled = true
-# source = "palm_y"
+# number = 0
 # channel = 1

@@ -4,24 +4,28 @@
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-DATA="$HOME/.local/share/leap2midi"
+DATA="${XDG_DATA_HOME:-$HOME/.local/share}/leap2midi"
 SDK_ROOT="$DATA/ultraleap"
 VENV="$REPO/.venv"
-CACHE="$HOME/.cache/leap2midi"
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/leap2midi"
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}"
 USER_CONFIG="${XDG_DATA_HOME:-$HOME/.local/share}/ultraleap"
 SKIP_TRACKER=0
 WITH_USER_UNIT=0
 PRUNE_CACHE=0
+ACCEPT_EULA=0
+EULA_CHECKED=0
 
 HYPERION_URL='https://s3.eu-west-1.amazonaws.com/downloads.ultraleap.com/software/tracking-software/6.2.0/tracking-software-linux-x64-6.2.0.deb'
 
 usage() {
-  echo "Usage: $0 [--skip-tracker] [--with-user-unit] [--prune-cache]"
+  echo "Usage: $0 [--skip-tracker] [--with-user-unit] [--prune-cache] [--accept-eula]"
   echo
-  echo "Everything is installed under ~/.local/share/leap2midi and this repo's .venv."
+  echo "Everything is installed under \$XDG_DATA_HOME/leap2midi and this repo's .venv."
   echo "Afterwards run once in a terminal: sudo ./install-udev.sh"
   echo "--with-user-unit writes an optional systemd --user unit (off by default)."
   echo "--prune-cache   delete cached .debs after install (checksums are kept)."
+  echo "--accept-eula   accept Ultraleap's EULA non-interactively (required for tracking)."
 }
 
 while [ $# -gt 0 ]; do
@@ -29,6 +33,7 @@ while [ $# -gt 0 ]; do
     --skip-tracker) SKIP_TRACKER=1; shift ;;
     --with-user-unit) WITH_USER_UNIT=1; shift ;;
     --prune-cache) PRUNE_CACHE=1; shift ;;
+    --accept-eula) ACCEPT_EULA=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -65,7 +70,7 @@ if [ "$SKIP_TRACKER" -eq 0 ]; then
     echo "==> Recorded SHA256 $ACTUAL"
   fi
 
-  WORK="$(mktemp -d /tmp/opencode/leap2midi-install.XXXXXX)"
+  WORK="$(mktemp -d "${TMPDIR:-/tmp}/leap2midi-install.XXXXXX")"
   trap 'rm -rf "$WORK"' EXIT
   echo "==> Extracting $DEB"
   cd "$WORK"
@@ -104,12 +109,14 @@ if [ "$SKIP_TRACKER" -eq 0 ]; then
   cp "$REPO/config/control_panel_config.json" "$USER_CONFIG/control_panel_config.json"
   cp "$REPO/config/analytics_config.json" "$USER_CONFIG/analytics_config.json"
 
-  echo "==> Accepting the Ultraleap EULA via leapctl"
+  echo "==> Checking Ultraleap EULA status"
+  EULA_CHECKED=1
   EULA_BIN="$SDK_ROOT/usr/bin/leapd"
+  EULA_CTL="$SDK_ROOT/usr/bin/leapctl"
   EULA_LOG="$DATA/install-leapd.log"
   EULA_LIBDIR="$(dirname "$LIB")"
   EULA_SERVICE_PID=""
-  if pgrep -f "$EULA_BIN" >/dev/null 2>&1; then
+  if pgrep -f "^$EULA_BIN$" >/dev/null 2>&1; then
     echo "    Tracker already running; using it."
   else
     LD_LIBRARY_PATH="$EULA_LIBDIR" LIBTRACK_EULA_ALWAYS_ACCEPTED=true \
@@ -123,7 +130,12 @@ if [ "$SKIP_TRACKER" -eq 0 ]; then
       i=$((i + 1))
     done
   fi
-  EULA_OUT="$(LD_LIBRARY_PATH="$EULA_LIBDIR" "$SDK_ROOT/usr/bin/leapctl" eula -y 2>&1 || true)"
+  if [ "$ACCEPT_EULA" -eq 1 ]; then
+    EULA_OUT="$(LD_LIBRARY_PATH="$EULA_LIBDIR" "$EULA_CTL" eula -y 2>&1 || true)"
+  else
+    # 'q' exits the interactive viewer without accepting anything.
+    EULA_OUT="$(printf 'q\n' | LD_LIBRARY_PATH="$EULA_LIBDIR" "$EULA_CTL" eula 2>&1 || true)"
+  fi
   echo "$EULA_OUT" | tail -3
   if [ -n "$EULA_SERVICE_PID" ]; then
     kill "$EULA_SERVICE_PID" 2>/dev/null || true
@@ -131,8 +143,11 @@ if [ "$SKIP_TRACKER" -eq 0 ]; then
   fi
   if echo "$EULA_OUT" | grep -qiE 'Accepted SDK agreement|Licenses accepted already'; then
     echo "    EULA accepted."
+  elif [ "$ACCEPT_EULA" -eq 0 ]; then
+    echo "    EULA not accepted. Read https://www.ultraleap.com/legal-documents/" >&2
+    echo "    and re-run with --accept-eula to enable hand tracking." >&2
   else
-    echo "    Warning: could not confirm EULA acceptance; run '$SDK_ROOT/usr/bin/leapctl eula -y' later." >&2
+    echo "    Warning: could not confirm EULA acceptance; run '$EULA_CTL eula -y' later." >&2
   fi
 else
   echo "==> --skip-tracker: locating existing LeapC SDK"
@@ -169,7 +184,7 @@ BIN="$SDK_ROOT/usr/bin/leapd"
 
 if [ "$WITH_USER_UNIT" -eq 1 ]; then
   echo "==> Writing optional user systemd unit"
-  mkdir -p "$HOME/.config/systemd/user"
+  mkdir -p "$CONFIG_DIR/systemd/user"
   {
     echo '[Unit]'
     echo 'Description=Ultraleap tracker for leap2midi'
@@ -185,7 +200,7 @@ if [ "$WITH_USER_UNIT" -eq 1 ]; then
     echo ''
     echo '[Install]'
     echo 'WantedBy=default.target'
-  } > "$HOME/.config/systemd/user/leap2midi-tracker.service"
+  } > "$CONFIG_DIR/systemd/user/leap2midi-tracker.service"
 fi
 
 echo "==> Creating launcher in ~/.local/bin"
@@ -204,20 +219,15 @@ LAUNCHER="$HOME/.local/bin/leap2midi"
   echo "export LIBTRACK_LDAT_DIR=\"$SDK_ROOT/usr/share/ultraleap\""
   echo "BIN=\"$BIN\""
   echo "LOG=\"$LOG\""
-  echo 'TRACKER_PID=""'
   echo 'SKIP=0'
   echo 'for arg in "$@"; do'
   echo '  case "$arg" in --list-ports|--list-signals|-h|--help) SKIP=1 ;; esac'
   echo 'done'
-  echo 'if [ "$SKIP" -eq 0 ] && ! pgrep -f "$BIN" >/dev/null 2>&1; then'
+  echo 'if [ "$SKIP" -eq 0 ] && ! pgrep -f "^$BIN$" >/dev/null 2>&1; then'
   echo '  "$BIN" >"$LOG" 2>&1 &'
-  echo '  TRACKER_PID=$!'
   echo '  sleep 1'
   echo 'fi'
   echo "\"$VENV/bin/python\" -m leap2midi \"\$@\""
-  echo 'STATUS=$?'
-  echo 'if [ -n "$TRACKER_PID" ]; then kill "$TRACKER_PID" 2>/dev/null || true; fi'
-  echo 'exit $STATUS'
 } > "$LAUNCHER"
 chmod +x "$LAUNCHER"
 
@@ -231,3 +241,7 @@ echo "Done. Next, run this once in a terminal (needs root):"
 echo "  sudo $REPO/install-udev.sh"
 echo "Then verify with:"
 echo "  $LAUNCHER --debug"
+if [ "$EULA_CHECKED" -eq 1 ] && ! echo "${EULA_OUT:-}" | grep -qiE 'Accepted SDK agreement|Licenses accepted already'; then
+  echo
+  echo "EULA is not accepted yet; re-run with --accept-eula after reviewing it."
+fi

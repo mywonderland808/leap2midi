@@ -1,4 +1,5 @@
-# Correct rule for the original Leap Motion Controller (f182:0003).
+# Original Leap Motion Controller (f182:0003).
 # The vendor rule split the match and GROUP assignment across two lines, which
-# granted plugdev membership to unrelated devices while never matching the Leap.
-SUBSYSTEM=="usb", ATTRS{idVendor}=="f182", ATTRS{idProduct}=="0003", TAG+="uaccess", GROUP="video", MODE="0664"
+# granted group membership to unrelated devices while never matching the Leap.
+# install-udev.sh replaces the group placeholder with an existing group.
+SUBSYSTEM=="usb", ATTRS{idVendor}=="f182", ATTRS{idProduct}=="0003", TAG+="uaccess"@GROUP_RULE@

@@ -35,14 +35,20 @@ class LeapTracker:
         self.connection.add_listener(_FrameListener(on_frame))
 
     def start(self) -> None:
-        self.connection.connect(timeout=self._timeout)
         try:
+            self.connection.connect(timeout=self._timeout)
             self.connection.set_tracking_mode(leap.TrackingMode[self._mode])
-        except (KeyError, ValueError) as exc:
-            raise ValueError(
-                f"unknown tracking mode {self._mode!r}; "
-                f"available: {', '.join(m.name for m in leap.TrackingMode)}"
-            ) from exc
+        except Exception as exc:
+            try:
+                self.connection.disconnect()
+            except Exception:
+                pass
+            if isinstance(exc, KeyError):
+                raise ValueError(
+                    f"unknown tracking mode {self._mode!r}; "
+                    f"available: {', '.join(m.name for m in leap.TrackingMode)}"
+                ) from exc
+            raise RuntimeError(f"could not start tracking: {exc}") from exc
 
     def stop(self) -> None:
         self.connection.disconnect()

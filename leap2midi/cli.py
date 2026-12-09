@@ -7,6 +7,8 @@ import sys
 import time
 from pathlib import Path
 
+import mido
+
 from .config import Config, default_config_path, load_config
 from .mapping import SIGNALS, HandMapper, effective_signal
 from .midi import MidiHub, list_ports
@@ -36,6 +38,9 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--channel-left", type=int, help="MIDI channel for the left hand (1-16)")
     parser.add_argument("--channel-right", type=int, help="MIDI channel for the right hand (1-16)")
     parser.add_argument("--mode", help="tracking mode: Desktop, HMD or ScreenTop")
+    parser.add_argument("--min-confidence", type=float, help="ignore hands below this confidence (0..1)")
+    parser.add_argument("--smoothing", type=float, help="EMA alpha for continuous values (0..1)")
+    parser.add_argument("--deadzone", type=float, help="minimum change before sending a CC (0..1)")
     parser.add_argument("--max-hz", type=int, help="maximum rate for continuous MIDI messages")
     parser.add_argument("--debug", action="store_true", help="print every value change")
     parser.add_argument("--list-ports", action="store_true", help="list MIDI output ports and exit")
@@ -78,6 +83,12 @@ def main(argv: list[str] | None = None) -> int:
         cfg.channel_right = args.channel_right
     if args.mode is not None:
         cfg.mode = args.mode
+    if args.min_confidence is not None:
+        cfg.min_confidence = args.min_confidence
+    if args.smoothing is not None:
+        cfg.smoothing = args.smoothing
+    if args.deadzone is not None:
+        cfg.deadzone = args.deadzone
     if args.max_hz is not None:
         cfg.max_hz = args.max_hz
     if args.debug:
@@ -107,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
     from .tracker import LeapTracker  # imported late so port/signal listing works without tracker
 
     mapper = HandMapper(cfg)
-    pending: dict[str, object] = {}
+    pending: dict[str, mido.Message] = {}
     last_flush = 0.0
 
     def on_frame(hands) -> None:
@@ -133,7 +144,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Connecting to hand tracking service ({cfg.mode} mode)...", flush=True)
     try:
         tracker.start()
-    except Exception as exc:
+    except (RuntimeError, OSError) as exc:
         print(f"Could not start tracking: {exc}", file=sys.stderr)
         hub.close()
         return 1

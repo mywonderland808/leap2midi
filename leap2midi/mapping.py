@@ -1,9 +1,9 @@
 """Turn Leap tracking data into MIDI messages.
 
-All values exposed by the current LeapC/Gemini API for the original Leap Motion
-Controller are available as configurable MIDI signals. Signals are driven by
-the config file under ``[signals.<key>]`` with ``enabled``, ``number`` (or
-``cc``/``note``) and optional ``channel`` overrides.
+All values exposed by the LeapC API for the original Leap Motion Controller
+(tested with Ultraleap Hyperion 6.2) are available as configurable MIDI signals.
+Signals are driven by the config file under ``[signals.<key>]`` with
+``enabled``, ``number`` (or ``cc``/``note``) and optional ``channel`` overrides.
 """
 
 from __future__ import annotations
@@ -61,11 +61,13 @@ def effective_signal(key: str, cfg: Config) -> Signal:
     base = SIGNAL_BY_KEY[key]
     override = cfg.signals.get(key, {})
     number_key = {"cc": "cc", "note": "note"}.get(base.kind, "number")
-    number = override.get("number", override.get(number_key, base.number))
+    number = int(override.get("number", override.get(number_key, base.number)))
+    if base.kind in {"cc", "note"} and not 0 <= number <= 127:
+        raise ValueError(f"signals.{key}.{number_key} must be 0..127, got {number}")
     return Signal(
         key=key,
         kind=base.kind,
-        number=int(number),
+        number=number,
         enabled=bool(override.get("enabled", base.enabled)),
     )
 

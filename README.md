@@ -1,120 +1,182 @@
 # leap2midi
 
-Small CLI that turns data from an original Leap Motion Controller (`f182:0003`)
-into MIDI for hardware synths (via an mio10) or a DAW.
+A small CLI that turns hand tracking from an **original Leap Motion Controller**
+(USB `f182:0003`) into MIDI — for hardware synths via an mio10, for your DAW
+Studio, or for any other MIDI-capable software.
 
-No default MIDI destination: unless you pass `--port` / `--virtual` or set them
-in the config, the tool runs in monitor-only mode and sends no MIDI.
+There is **no default MIDI destination**: without `--port` / `--virtual` or a
+config entry, the app runs in monitor-only mode and sends no MIDI.
+
+## Features
+
+- Uses the official Ultraleap Hyperion 6.2 Linux service; no AUR package needed.
+- User-local install: no system-wide Python packages, no system service, no
+  root required except for one udev rule.
+- All continuous tracking values exposed as configurable MIDI CCs, plus
+  finger on/off notes; per-signal channels and CC numbers are configurable.
+- Smoothing, deadzone, rate limiting and calibration limits.
+- Multiple simultaneous outputs: hardware MIDI ports and virtual ports.
+- Optional, opt-in `systemd --user` unit and full uninstall workflow.
 
 ## Requirements
 
-- Linux x86_64, Python 3.10+ (tested on CachyOS / Python 3.14)
-- The official Ultraleap Hyperion 6.2 Linux package (verified: it detects the
-  original `f182:0003` controller). `install.sh` fetches it from Ultraleap's
-  own S3 download server; no AUR package is required.
-- `python-mido`, `python-rtmidi` (Arch repos), and the vendored Apache-2.0
-  `leapc-python-bindings` in `vendor/`.
+- **Linux x86_64** with glibc (the vendor binary is amd64 only; ARM is not
+  supported). Tested on CachyOS; the `.deb` is extracted, so no `dpkg` is
+  needed and any glibc x86_64 distro should work.
+- **Python 3.11+** (`config.py` uses `tomllib`).
+- An original Leap Motion Controller (`f182:0003`). Leap Motion Controller 2,
+  SIR170 and 3Di are **not** tested.
+- `curl`, `tar`, `ar`, `awk`, `sha256sum`, `pgrep` and a C compiler (for the
+  vendored CFFI bindings).
+- Root access once, to install the udev rule.
 
-## Install (user-local; no sudo)
+## Install
 
 ```bash
-./install.sh                 # official Hyperion 6.2 from Ultraleap's S3
-# then, once, in a terminal with sudo:
-sudo ./install-udev.sh
+./install.sh --accept-eula    # accepts Ultraleap's EULA; required for tracking
+sudo ./install-udev.sh        # one-time root step, USB permissions
 ```
 
-`install.sh` installs everything into your own directories:
+`--accept-eula` is opt-in: the installer normally only *checks* EULA status and
+tells you how to accept it. Read the agreement at
+<https://www.ultraleap.com/legal-documents/> before using it.
 
-- tracker runtime: `~/.local/share/leap2midi/ultraleap`
-- Python environment and vendored bindings: this repo's `.venv`
-- cache: `~/.cache/leap2midi/hyperion.deb` (kept for offline reinstall)
-- launcher: `~/.local/bin/leap2midi`
-- config: `~/.config/leap2midi/config.toml` (created with no ports set) and `~/.local/share/ultraleap/`
+Other installer flags:
 
-`install.sh` also accepts the Ultraleap EULA non-interactively via
-`leapctl eula -y` (required before the service will stream hand data), and sets
-`LIBTRACK_LDAT_DIR` so the service finds its 13 tracking models under the
-user-local install path instead of the hardcoded `/usr/share/ultraleap`.
+| Flag | Purpose |
+| --- | --- |
+| `--accept-eula` | Accept the Ultraleap EULA non-interactively via `leapctl eula -y`. |
+| `--with-user-unit` | Also write a `systemd --user` unit (not enabled automatically). |
+| `--prune-cache` | Delete cached `.deb` files after install; checksums are kept. |
+| `--skip-tracker` | Rebuild only the Python side using the existing local SDK. |
 
-The downloaded `.deb` stays in `~/.cache/leap2midi/` for offline reinstall.
-Run `./install.sh --prune-cache` after a successful install to delete cached
-`.deb` files; checksums are kept so the next download is still verified.
-`uninstall.sh` removes the whole cache.
+Installed locations (XDG variables are honoured):
 
-No system service is installed, and the optional user unit is **not** written by
-default. The launcher starts `leapd` automatically when you run the app and
-stops it when the app exits. If you later want auto-start at login, run
-`./install.sh --with-user-unit` and then
-`systemctl --user enable --now leap2midi-tracker`.
+| Path | Contents |
+| --- | --- |
+| `$XDG_DATA_HOME/leap2midi/ultraleap` | Extracted tracking service, `libLeapC.so.6`, models |
+| `$XDG_DATA_HOME/ultraleap` | Ultraleap config and logs |
+| `$XDG_CACHE_HOME/leap2midi` | Downloaded `.deb` and checksum |
+| `.venv/` in this repo | Python environment and built CFFI bindings |
+| `~/.local/bin/leap2midi` | Launcher (starts the tracker if needed, reuses it afterwards) |
+| `$XDG_CONFIG_HOME/leap2midi/config.toml` | Your configuration |
 
-The only root step is `install-udev.sh`, which installs the corrected udev rule
-so your user can open the USB device. No proprietary binaries are committed to
-this repository.
+The installer sets `LIBTRACK_LDAT_DIR` so the service finds its 13 tracking
+models under the user-local install path instead of the hardcoded
+`/usr/share/ultraleap`. The downloaded `.deb` stays cached for offline
+reinstalls; use `--prune-cache` or `./uninstall.sh --cache-only` to remove it.
+
+To enable the optional user unit later:
+
+```bash
+./install.sh --with-user-unit
+systemctl --user enable --now leap2midi-tracker
+```
 
 ## Run
 
 ```bash
-# discover ports
 leap2midi --list-ports
-
-# hardware synth on a specific mio10 port
-leap2midi --port "mio10 DIN 1"
-
-# monitor only, no MIDI
-leap2midi --debug
-
-# plus a virtual port for your DAW (Flatpak can see host ALSA MIDI ports)
-leap2midi --virtual Leap2MIDI --port "mio10 DIN 1"
+leap2midi --debug                              # monitor only
+leap2midi --port "mio10 DIN 1"                 # hardware synth
+leap2midi --virtual Leap2MIDI                  # virtual port for your DAW
+leap2midi --port "mio10 DIN 1" --virtual Leap2MIDI
 ```
 
 In your DAW, add a MIDI input device and select `Leap2MIDI`, then map incoming
 CCs/notes as usual. If the Flatpak sandbox cannot see the virtual port, check
-`aconnect -l` and, if needed, grant access with `flatpak override --user
-YOUR.APP.ID --device=all`.
+`aconnect -l` and, if needed, run:
+
+```bash
+flatpak override --user YOUR.APP.ID --device=all
+```
+
+## CLI flags
+
+All value flags override the config file. `--list-ports` and `--list-signals`
+exit immediately and do not connect to tracking.
+
+| Flag | Useful? | Meaning |
+| --- | --- | --- |
+| `--config PATH` | yes | Use a different config file. |
+| `--no-config` | yes | Ignore the config file entirely. |
+| `--port NAME` | yes | Real MIDI output; repeatable. Partial names allowed. |
+| `--virtual NAME` | yes | Create a virtual output (e.g. for a DAW); repeatable. |
+| `--channel-left N` | yes | MIDI channel for the left hand (1–16). |
+| `--channel-right N` | yes | MIDI channel for the right hand (1–16). |
+| `--mode NAME` | yes | `Desktop`, `HMD` or `ScreenTop`. |
+| `--min-confidence F` | yes | Ignore hands below this confidence (0–1). |
+| `--smoothing F` | yes | EMA alpha; higher = more responsive (0–1). |
+| `--deadzone F` | yes | Minimum normalised change before sending a CC (0–1). |
+| `--max-hz N` | yes | Cap continuous MIDI messages per second. |
+| `--debug` | yes | Print every value change. |
+| `--list-ports` | yes | List available MIDI output ports and exit. |
+| `--list-signals` | yes | List all signal keys with effective numbers/enabled state. |
 
 ## Configuration
 
-A starter config already exists at `~/.config/leap2midi/config.toml` (same as
-`config.example.toml`) with **no ports set** — monitor-only until you fill in
-`[midi] ports` or use CLI flags. CLI flags override config values. See
-`leap2midi --list-signals` for all signal keys.
+A starter config is created at `$XDG_CONFIG_HOME/leap2midi/config.toml`
+(default: `~/.config/leap2midi/config.toml`). It has no ports set, so the app
+starts in monitor-only mode. See `config.example.toml` for all options and
+`leap2midi --list-signals` for signal keys.
 
-Default mapping uses left hand on channel 1, right hand on channel 2:
+Default mapping (left hand → channel 1, right hand → channel 2):
 
 | Signals | MIDI |
 | --- | --- |
-| palm X/Y/Z, roll/pitch/yaw, speed, pinch, grab | CC 1–9 |
-| per-finger extension (curl) | CC 10–14 |
-| per-finger tip X/Y/Z | CC 15–29 |
-| finger extended / retracted | notes 60–64 |
-| palm Y as pitch bend, pinch as channel pressure | disabled by default |
+| Palm X/Y/Z, roll/pitch/yaw, speed, pinch, grab | CC 1–9 |
+| Per-finger curl | CC 10–14 |
+| Per-finger tip X/Y/Z | CC 15–29 |
+| Finger extended / retracted | Notes 60–64 |
+| Palm Y as pitch bend, pinch as channel pressure | Disabled by default |
 
 Continuous values are normalised to the `[limits]` interaction box, smoothed
 with an EMA, filtered by a deadzone, and rate-limited to `max_hz`.
 
+## Troubleshooting
+
+- **No tracking values in `--debug`:** check the service log at
+  `$XDG_DATA_HOME/leap2midi/leapd.log`. Look for `LMC detected`, an EULA
+  refusal, `Found 0 LDATS`, or `Failed to open`. Re-run `./install.sh
+  --accept-eula` or `sudo ./install-udev.sh` as indicated.
+- **No MIDI messages:** run `leap2midi --list-ports` and verify the exact port
+  name in your config or `--port` flag.
+- **DAW cannot see the port:** check `aconnect -l`; grant the Flatpak sandbox
+  access if needed (see above).
+- **Device not detected after boot:** replug the controller or log out/in so
+  the udev `uaccess` tag is reapplied.
+
+## Privacy
+
+This app sends MIDI only to the ports you configure. The vendor service runs a
+telemetry server bound to `127.0.0.1:1024`; analytics is disabled in the
+installed `analytics_config.json`. No proprietary binaries are committed to
+this repository.
+
 ## Uninstall
 
 ```bash
-./uninstall.sh --dry-run          # preview, changes nothing
-./uninstall.sh                    # removes user-local files (prompts)
-./uninstall.sh --cache-only       # only prune cached .debs, keep checksums
-sudo ./uninstall-udev.sh          # removes the udev rule
+./uninstall.sh --dry-run          # preview
+./uninstall.sh                    # remove user-local files (prompts)
+./uninstall.sh --cache-only       # only prune cached .debs
+sudo ./uninstall-udev.sh          # remove the udev rule
 ```
 
-`--cache-only` leaves the working install intact and is equivalent to
-`install.sh --prune-cache`, but without reinstalling. `--keep-config` preserves
-`~/.config/leap2midi/config.toml` when reinstalling.
-The repository itself is not deleted. The uninstaller stops a running tracker,
-removes the launcher, tracker runtime, configs, cache, venv and generated build
-artifacts. The udev rule is handled separately because it requires root.
+`--keep-config` preserves your config when uninstalling. The repository itself
+is not deleted.
 
 ## Roadmap
 
-- v1: this CLI, config-driven mapping, dynamic port selection, no defaults.
-- v2: live TUI for monitoring/tracker status, port selection, calibration and
-  mapping edits, reusing the `leap2midi` core modules.
+- v1: CLI, config-driven mapping, dynamic port selection, no defaults.
+- v2: live TUI for monitoring, tracker status, port selection, calibration and
+  mapping edits, reusing the same core modules.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-MIT for this project. `vendor/leapc-python-bindings` is Apache-2.0. The
-Ultraleap tracking service is proprietary and downloaded at install time.
+MIT for this project. `vendor/leapc-python-bindings` is Apache-2.0 (see its
+`SOURCE.md`). The Ultraleap tracking service is proprietary and downloaded at
+install time under Ultraleap's own EULA.

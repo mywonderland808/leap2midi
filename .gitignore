@@ -10,3 +10,7 @@ dist/
 *_cache/
 .ruff_cache/
 .mypy_cache/
+*.so
+.env
+.vscode/
+.idea/

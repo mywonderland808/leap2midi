@@ -7,6 +7,7 @@ app runs in monitor-only mode and sends no MIDI.
 
 from __future__ import annotations
 
+import os
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -14,7 +15,8 @@ from typing import Any
 
 
 def default_config_path() -> Path:
-    return Path.home() / ".config" / "leap2midi" / "config.toml"
+    base = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    return base / "leap2midi" / "config.toml"
 
 
 @dataclass
@@ -44,6 +46,20 @@ class Config:
             value = getattr(self, name)
             if not 1 <= value <= 16:
                 raise ValueError(f"{name} must be between 1 and 16, got {value}")
+        if self.mode not in {"Desktop", "HMD", "ScreenTop"}:
+            raise ValueError(
+                f"tracker.mode must be Desktop, HMD or ScreenTop, got {self.mode!r}"
+            )
+        for key, override in self.signals.items():
+            for name in ("cc", "note"):
+                if name in override:
+                    number = int(override[name])
+                    if not 0 <= number <= 127:
+                        raise ValueError(f"signals.{key}.{name} must be 0..127, got {number}")
+            if "channel" in override:
+                channel = int(override["channel"])
+                if not 1 <= channel <= 16:
+                    raise ValueError(f"signals.{key}.channel must be 1..16, got {channel}")
         if not 0.0 <= self.smoothing <= 1.0:
             raise ValueError("smoothing must be between 0 and 1")
         if self.deadzone < 0.0:

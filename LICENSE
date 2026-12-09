@@ -22,6 +22,8 @@ SOFTWARE.
 
 Third-party components:
   - vendor/leapc-python-bindings: Apache-2.0, Copyright Ultraleap.
+    See vendor/leapc-python-bindings/SOURCE.md for provenance.
   - The proprietary Ultraleap/Leap Motion tracking service is NOT included in
-    this repository. install.sh downloads it at install time under its own
-    license (free for non-commercial developer use).
+    this repository. install.sh downloads it from Ultraleap at install time;
+    use is governed by Ultraleap's own EULA, which the installer can accept
+    explicitly with --accept-eula.

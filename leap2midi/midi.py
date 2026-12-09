@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import sys
+from typing import Any
+
 import mido
 
 from .config import Config
@@ -11,7 +14,7 @@ class MidiHub:
     """Fan a message out to every configured real and virtual port."""
 
     def __init__(self, cfg: Config):
-        self._ports: list = []
+        self._ports: list[Any] = []
         self._descriptions: list[str] = []
         available = mido.get_output_names()
 
@@ -41,7 +44,10 @@ class MidiHub:
 
     def send(self, msg) -> None:
         for port in self._ports:
-            port.send(msg)
+            try:
+                port.send(msg)
+            except Exception as exc:  # one bad port must not silence the others
+                print(f"MIDI send failed on {getattr(port, 'name', port)!r}: {exc}", file=sys.stderr)
 
     def close(self) -> None:
         for port in self._ports:

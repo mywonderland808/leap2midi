@@ -4,9 +4,10 @@
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-DATA="$HOME/.local/share/leap2midi"
+DATA="${XDG_DATA_HOME:-$HOME/.local/share}/leap2midi"
 XDG_DATA="${XDG_DATA_HOME:-$HOME/.local/share}/ultraleap"
-CACHE="$HOME/.cache/leap2midi"
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/leap2midi"
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}"
 KEEP_CONFIG=0
 CACHE_ONLY=0
 YES=0
@@ -17,7 +18,7 @@ usage() {
   echo
   echo "  --dry-run     print what would be removed, change nothing"
   echo "  --yes         skip the confirmation prompt"
-  echo "  --keep-config keep ~/.config/leap2midi/config.toml"
+  echo "  --keep-config keep \$XDG_CONFIG_HOME/leap2midi/config.toml"
   echo "  --cache-only  only prune cached .debs (checksums kept); leave install intact"
   echo
   echo "The udev rule needs a separate root step: sudo ./uninstall-udev.sh"
@@ -60,7 +61,7 @@ echo "  tracker:     $DATA"
 echo "  vendor cfg:  $XDG_DATA"
 echo "  launcher:    $HOME/.local/bin/leap2midi"
 echo "  cache:       $CACHE"
-echo "  app config:  $HOME/.config/leap2midi $([ "$KEEP_CONFIG" -eq 1 ] && echo '(kept)' || echo '(removed)')"
+echo "  app config:  $CONFIG_DIR/leap2midi $([ "$KEEP_CONFIG" -eq 1 ] && echo '(kept)' || echo '(removed)')"
 
 if [ "$DRY" -eq 0 ] && [ "$YES" -eq 0 ]; then
   read -r -p "Remove these files? [y/N] " answer
@@ -86,7 +87,7 @@ remove_path() {
 
 # Stop a tracker started by the launcher.
 BIN="$DATA/ultraleap/usr/bin/leapd"
-if pgrep -f "$BIN" >/dev/null 2>&1; then
+if pgrep -f "^$BIN$" >/dev/null 2>&1; then
   if [ "$DRY" -eq 1 ]; then
     echo "WOULD stop running tracker: $BIN"
   else
@@ -96,7 +97,7 @@ if pgrep -f "$BIN" >/dev/null 2>&1; then
 fi
 
 # Disable and remove the optional user unit if it exists.
-UNIT="$HOME/.config/systemd/user/leap2midi-tracker.service"
+UNIT="$CONFIG_DIR/systemd/user/leap2midi-tracker.service"
 if [ -f "$UNIT" ]; then
   if [ "$DRY" -eq 1 ]; then
     echo "WOULD disable systemd --user leap2midi-tracker.service"
@@ -116,7 +117,7 @@ remove_path \
   "$CACHE"
 
 if [ "$KEEP_CONFIG" -eq 0 ]; then
-  remove_path "$HOME/.config/leap2midi"
+  remove_path "$CONFIG_DIR/leap2midi"
 fi
 
 # Generated build artifacts inside the repo (source files are untouched).
