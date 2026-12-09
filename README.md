@@ -33,7 +33,9 @@ sudo ./install-udev.sh
 - config: `~/.config/leap2midi/config.toml` (created with no ports set)
 
 `install.sh` also accepts the Ultraleap EULA non-interactively via
-`leapctl eula -y` (required before the service will stream hand data).
+`leapctl eula -y` (required before the service will stream hand data), and sets
+`LIBTRACK_LDAT_DIR` so the service finds its 13 tracking models under the
+user-local install path instead of the hardcoded `/usr/share/ultraleap`.
 
 No system service is installed, and the optional user unit is **not** written by
 default. The launcher starts `leapd` automatically when you run the app and
