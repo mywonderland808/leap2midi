@@ -150,7 +150,7 @@ if [ "$WITH_USER_UNIT" -eq 1 ]; then
     echo '[Service]'
     echo 'Type=simple'
     echo "Environment=\"LD_LIBRARY_PATH=$(dirname "$LIB")\""
-    echo 'Environment="LIBTRACK_EULA_ALWAYS_ACCEPTED=1"'
+    echo 'Environment="LIBTRACK_EULA_ALWAYS_ACCEPTED=true"'
     echo 'Environment="LIBTRACK_DISABLE_CRASH_REPORTING=1"'
     echo "ExecStart=\"$BIN\""
     echo 'Restart=on-failure'
@@ -171,7 +171,7 @@ LAUNCHER="$HOME/.local/bin/leap2midi"
   echo 'set -e'
   echo "export LEAPSDK_INSTALL_LOCATION=\"$SITE\""
   echo "export LD_LIBRARY_PATH=\"$LIBDIR\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}\""
-  echo 'export LIBTRACK_EULA_ALWAYS_ACCEPTED=1'
+  echo 'export LIBTRACK_EULA_ALWAYS_ACCEPTED=true'
   echo 'export LIBTRACK_DISABLE_CRASH_REPORTING=1'
   echo "BIN=\"$BIN\""
   echo "LOG=\"$LOG\""
