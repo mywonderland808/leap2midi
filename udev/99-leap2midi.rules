@@ -1,0 +1,4 @@
+# Correct rule for the original Leap Motion Controller (f182:0003).
+# The vendor rule split the match and GROUP assignment across two lines, which
+# granted plugdev membership to unrelated devices while never matching the Leap.
+SUBSYSTEM=="usb", ATTRS{idVendor}=="f182", ATTRS{idProduct}=="0003", TAG+="uaccess", GROUP="plugdev", MODE="0664"

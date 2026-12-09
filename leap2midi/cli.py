@@ -1,0 +1,161 @@
+"""Command-line entry point for leap2midi."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import time
+from pathlib import Path
+
+from .config import Config, default_config_path, load_config
+from .mapping import SIGNALS, HandMapper, effective_signal
+from .midi import MidiHub, list_ports
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="leap2midi",
+        description="Map Leap Motion hand tracking to MIDI. No port is used unless configured.",
+    )
+    parser.add_argument("--config", type=Path, help=f"config file (default: {default_config_path()})")
+    parser.add_argument("--no-config", action="store_true", help="ignore any config file")
+    parser.add_argument(
+        "--port",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="MIDI output port; partial names allowed; repeatable; replaces config ports",
+    )
+    parser.add_argument(
+        "--virtual",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="create a virtual MIDI output port; repeatable; replaces config virtual ports",
+    )
+    parser.add_argument("--channel-left", type=int, help="MIDI channel for the left hand (1-16)")
+    parser.add_argument("--channel-right", type=int, help="MIDI channel for the right hand (1-16)")
+    parser.add_argument("--mode", help="tracking mode: Desktop, HMD or ScreenTop")
+    parser.add_argument("--max-hz", type=int, help="maximum rate for continuous MIDI messages")
+    parser.add_argument("--debug", action="store_true", help="print every value change")
+    parser.add_argument("--list-ports", action="store_true", help="list MIDI output ports and exit")
+    parser.add_argument("--list-signals", action="store_true", help="list available signals and exit")
+    return parser
+
+
+def _print_signals(cfg: Config) -> None:
+    print(f"{'key':28} {'kind':9} {'number':6} enabled")
+    for signal in SIGNALS:
+        effective = effective_signal(signal.key, cfg)
+        print(
+            f"{signal.key:28} {effective.kind:9} {effective.number:<6} "
+            f"{'yes' if effective.enabled else 'no'}"
+        )
+    print("\nOverride with [signals.<key>] enabled/number or cc/note/channel in config.toml")
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+
+    if args.list_ports:
+        ports = list_ports()
+        print("MIDI output ports:")
+        for port in ports:
+            print(f"  {port}")
+        if not ports:
+            print("  (none)")
+        return 0
+
+    cfg = Config() if args.no_config else load_config(args.config)
+
+    if args.port:
+        cfg.ports = args.port
+    if args.virtual:
+        cfg.virtual_ports = args.virtual
+    if args.channel_left is not None:
+        cfg.channel_left = args.channel_left
+    if args.channel_right is not None:
+        cfg.channel_right = args.channel_right
+    if args.mode is not None:
+        cfg.mode = args.mode
+    if args.max_hz is not None:
+        cfg.max_hz = args.max_hz
+    if args.debug:
+        cfg.debug = True
+
+    if args.list_signals:
+        _print_signals(cfg)
+        return 0
+
+    try:
+        cfg.validate()
+    except ValueError as exc:
+        print(f"Configuration error: {exc}", file=sys.stderr)
+        return 2
+
+    try:
+        hub = MidiHub(cfg)
+    except (ValueError, OSError) as exc:
+        print(f"MIDI error: {exc}", file=sys.stderr)
+        return 2
+
+    if hub.descriptions:
+        print("MIDI outputs: " + ", ".join(hub.descriptions))
+    else:
+        print("MONITOR-ONLY: no MIDI ports configured; configure --port or --virtual to send MIDI")
+
+    from .tracker import LeapTracker  # imported late so port/signal listing works without tracker
+
+    mapper = HandMapper(cfg)
+    pending: dict[str, object] = {}
+    last_flush = 0.0
+
+    def on_frame(hands) -> None:
+        seen: set[str] = set()
+        for label, hand in hands:
+            if float(hand.confidence) < cfg.min_confidence:
+                continue
+            seen.add(label)
+            channel = cfg.channel_left if label == "L" else cfg.channel_right
+            for key, msg in mapper.map(label, channel, hand):
+                if cfg.debug:
+                    print(f"[{label}] {key}: {msg}", flush=True)
+                pending[key] = msg
+        for label, channel in (("L", cfg.channel_left), ("R", cfg.channel_right)):
+            if label in seen:
+                continue
+            for key, msg in mapper.release(label, channel):
+                if cfg.debug:
+                    print(f"[{label}] release: {msg}", flush=True)
+                pending[key] = msg
+
+    tracker = LeapTracker(on_frame, mode=cfg.mode)
+    print(f"Connecting to hand tracking service ({cfg.mode} mode)...", flush=True)
+    try:
+        tracker.start()
+    except Exception as exc:
+        print(f"Could not start tracking: {exc}", file=sys.stderr)
+        hub.close()
+        return 1
+
+    print("Tracking active. Press Ctrl+C to stop.", flush=True)
+    try:
+        while True:
+            now = time.monotonic()
+            if pending and (now - last_flush) >= 1.0 / cfg.max_hz:
+                for msg in list(pending.values()):
+                    hub.send(msg)
+                pending.clear()
+                last_flush = now
+            time.sleep(0.005)
+    except KeyboardInterrupt:
+        print("\nStopping...", flush=True)
+    finally:
+        for label, channel in (("L", cfg.channel_left), ("R", cfg.channel_right)):
+            for _key, msg in mapper.release(label, channel):
+                hub.send(msg)
+        for msg in list(pending.values()):
+            hub.send(msg)
+        tracker.stop()
+        hub.close()
+    return 0

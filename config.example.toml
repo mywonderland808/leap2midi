@@ -1,0 +1,36 @@
+# leap2midi configuration
+# Copy to ~/.config/leap2midi/config.toml and edit.
+# MIDI ports are intentionally unset: with no ports the app only monitors.
+
+[midi]
+ports = []          # e.g. ["mio10 DIN 1", "mio10 HST 5-10"]
+virtual = []        # e.g. ["Leap2MIDI"] for your DAW to subscribe to
+channel_left = 1
+channel_right = 2
+
+[tracker]
+mode = "Desktop"    # Desktop, HMD, ScreenTop
+min_confidence = 0.05
+
+[processing]
+smoothing = 0.35    # EMA alpha; higher = more responsive, lower = smoother
+deadzone = 0.01     # skip CC changes smaller than this (0..1)
+max_hz = 100        # maximum continuous MIDI message rate
+
+# Interaction box in millimetres, used to normalise values to 0..1.
+[limits]
+x = [-200.0, 200.0]
+y = [0.0, 400.0]
+z = [-100.0, 100.0]
+speed = [0.0, 2000.0]
+
+# Per-signal overrides. Run `leap2midi --list-signals` to see all keys.
+# [signals.palm_y]
+# enabled = true
+# cc = 2
+# channel = 1
+#
+# [signals.pitch]
+# enabled = true
+# source = "palm_y"
+# channel = 1

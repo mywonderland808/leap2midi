@@ -1,0 +1,14 @@
+[Unit]
+Description=Ultraleap Hand Tracking Service (leap2midi install)
+After=usb.target
+
+[Service]
+Type=simple
+User=leap
+Group=plugdev
+ExecStart=@EXEC@
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
