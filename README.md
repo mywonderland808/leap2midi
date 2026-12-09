@@ -32,6 +32,9 @@ sudo ./install-udev.sh
 - launcher: `~/.local/bin/leap2midi`
 - config: `~/.config/leap2midi/config.toml` (created with no ports set)
 
+`install.sh` also accepts the Ultraleap EULA non-interactively via
+`leapctl eula -y` (required before the service will stream hand data).
+
 No system service is installed, and the optional user unit is **not** written by
 default. The launcher starts `leapd` automatically when you run the app and
 stops it when the app exits. If you later want auto-start at login, run

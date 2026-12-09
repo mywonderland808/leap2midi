@@ -107,6 +107,36 @@ if [ "$SKIP_TRACKER" -eq 0 ]; then
   # Hyperion reads XDG_DATA_HOME/ultraleap; EULA acceptance lives here.
   cp "$REPO/config/control_panel_config.json" "$USER_CONFIG/control_panel_config.json"
   cp "$REPO/config/analytics_config.json" "$USER_CONFIG/analytics_config.json"
+
+  echo "==> Accepting the Ultraleap EULA via leapctl"
+  EULA_BIN="$SDK_ROOT/usr/bin/leapd"
+  EULA_LOG="$DATA/install-leapd.log"
+  EULA_LIBDIR="$(dirname "$LIB")"
+  EULA_SERVICE_PID=""
+  if pgrep -f "$EULA_BIN" >/dev/null 2>&1; then
+    echo "    Tracker already running; using it."
+  else
+    LD_LIBRARY_PATH="$EULA_LIBDIR" LIBTRACK_EULA_ALWAYS_ACCEPTED=true \
+      "$EULA_BIN" > "$EULA_LOG" 2>&1 &
+    EULA_SERVICE_PID=$!
+    i=0
+    while [ "$i" -lt 30 ]; do
+      if grep -q 'Server Listening Settings' "$EULA_LOG" 2>/dev/null; then break; fi
+      sleep 0.25
+      i=$((i + 1))
+    done
+  fi
+  EULA_OUT="$(LD_LIBRARY_PATH="$EULA_LIBDIR" "$SDK_ROOT/usr/bin/leapctl" eula -y 2>&1 || true)"
+  echo "$EULA_OUT" | tail -3
+  if [ -n "$EULA_SERVICE_PID" ]; then
+    kill "$EULA_SERVICE_PID" 2>/dev/null || true
+    wait "$EULA_SERVICE_PID" 2>/dev/null || true
+  fi
+  if echo "$EULA_OUT" | grep -qiE 'Accepted SDK agreement|Licenses accepted already'; then
+    echo "    EULA accepted."
+  else
+    echo "    Warning: could not confirm EULA acceptance; run '$SDK_ROOT/usr/bin/leapctl eula -y' later." >&2
+  fi
 else
   echo "==> --skip-tracker: locating existing LeapC SDK"
   HEADER="$(find "$SDK_ROOT" -name 'LeapC.h' -print -quit 2>/dev/null || true)"
