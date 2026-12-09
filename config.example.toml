@@ -5,6 +5,7 @@
 [midi]
 ports = []          # e.g. ["Your MIDI Port"] — see leap2midi --list-ports
 virtual = []        # e.g. ["Leap2MIDI"] for your DAW to subscribe to
+hands = ["L", "R"]  # or ["L"] / ["R"] to use only one hand
 channel_left = 1
 channel_right = 2
 

@@ -98,6 +98,7 @@ exit immediately and do not connect to tracking.
 | `--no-config` | yes | Ignore the config file entirely. |
 | `--port NAME` | yes | Real MIDI output; repeatable. Partial names allowed. |
 | `--virtual NAME` | yes | Create a virtual output (e.g. for a DAW); repeatable. |
+| `--hand HAND` | yes | Only map `L` or `R`; repeatable; replaces `midi.hands`. |
 | `--channel-left N` | yes | MIDI channel for the left hand (1–16). |
 | `--channel-right N` | yes | MIDI channel for the right hand (1–16). |
 | `--mode NAME` | yes | `Desktop`, `HMD` or `ScreenTop`. |
@@ -115,6 +116,12 @@ A starter config is created at `$XDG_CONFIG_HOME/leap2midi/config.toml`
 (default: `~/.config/leap2midi/config.toml`). It has no ports set, so the app
 starts in monitor-only mode. See `config.example.toml` for all options and
 `leap2midi --list-signals` for signal keys.
+
+Set `midi.hands = ["L"]` or `["R"]` to use only one hand (or pass `--hand L` /
+`--hand R`). Otherwise both hands are mapped, using `channel_left` and
+`channel_right` unless a signal overrides `channel`. Note that a per-signal
+`channel` override applies to both hands, so use `hands` to restrict a single
+controller.
 
 Default mapping (left hand → channel 1, right hand → channel 2):
 
