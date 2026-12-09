@@ -9,34 +9,37 @@ in the config, the tool runs in monitor-only mode and sends no MIDI.
 ## Requirements
 
 - Linux x86_64, Python 3.10+ (tested on CachyOS / Python 3.14)
-- The Ultraleap Gemini 5.17 tracking service for the **original** Leap Motion
-  Controller. `install.sh` fetches it from a public archive and installs it
-  locally; no AUR package is required. (Hyperion 6.x is not supported for the
-  original controller.)
+- The official Ultraleap Hyperion 6.2 Linux package (verified: it detects the
+  original `f182:0003` controller). `install.sh` fetches it from Ultraleap's
+  own S3 download server; no AUR package is required. Gemini 5.17 from a public
+  archive remains available as `--source gemini` fallback.
 - `python-mido`, `python-rtmidi` (Arch repos), and the vendored Apache-2.0
   `leapc-python-bindings` in `vendor/`.
 
-## Install
+## Install (user-local; no sudo)
 
 ```bash
-./install.sh
+./install.sh                 # official Hyperion 6.2 from Ultraleap's S3
+# then, once, in a terminal with sudo:
+sudo ./install-udev.sh
 ```
 
-This will (with sudo prompts):
+`install.sh` installs everything into your own directories:
 
-1. download and extract the archived Gemini service `.deb` (~700 MB) into
-   `/opt/leap2midi/ultraleap`;
-2. create the `leap` user and `plugdev` group, add your user to `plugdev`;
-3. install the corrected udev rule for `f182:0003`;
-4. build the vendored LeapC CFFI bindings against the extracted `LeapC.h` /
-   `libLeapC.so` in a local `.venv`;
-5. create a `leap2midi` launcher in `~/.local/bin`.
+- tracker runtime: `~/.local/share/leap2midi/ultraleap`
+- Python environment and vendored bindings: this repo's `.venv`
+- config: `~/.config/leap2midi/config.toml` and `~/.config/ultraleap/`
+- launcher: `~/.local/bin/leap2midi`
+- optional user unit: `~/.config/systemd/user/leap2midi-tracker.service`
 
-The service is installed but **not enabled by default**. Start it manually with
-`sudo systemctl start ultraleap-hand-tracking-service`, or run `install.sh
---enable-service` to enable it at boot.
+No system service is installed. The launcher starts `leapd` automatically when
+you run the app and stops it when the app exits. If you prefer auto-start at
+login, enable the optional user unit with
+`systemctl --user enable --now leap2midi-tracker`.
 
-No proprietary binaries are committed to this repository.
+The only root step is `install-udev.sh`, which installs the corrected udev rule
+so your user can open the USB device. No proprietary binaries are committed to
+this repository.
 
 ## Run
 

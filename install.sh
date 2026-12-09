@@ -1,34 +1,30 @@
 #!/usr/bin/env bash
-# Install the leap2midi app and its hand-tracking service.
-# No proprietary binaries are stored in this repository; they are fetched at
-# install time from the vendor's archived (Gemini) or live (Hyperion) package.
+# User-local install of leap2midi. No sudo is used here.
+# One root step is required separately: sudo ./install-udev.sh
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CACHE="$HOME/.cache/leap2midi"
+DATA="$HOME/.local/share/leap2midi"
+SDK_ROOT="$DATA/ultraleap"
 VENV="$REPO/.venv"
-PREFIX="/opt/leap2midi"
-SDK_ROOT="$PREFIX/ultraleap"
-SOURCE="gemini"
-ENABLE_SERVICE=0
+CACHE="$HOME/.cache/leap2midi"
+USER_CONFIG="$HOME/.config/ultraleap"
+SOURCE="hyperion"
+SKIP_TRACKER=0
 
 GEMINI_URL='https://web.archive.org/web/20260124060130id_/https://repo.ultraleap.com/apt/pool/main/u/ultraleap-hand-tracking-service/ultraleap-hand-tracking-service_5.17.1.0-a9f25232-1.0_amd64.deb'
 HYPERION_URL='https://s3.eu-west-1.amazonaws.com/downloads.ultraleap.com/software/tracking-software/6.2.0/tracking-software-linux-x64-6.2.0.deb'
 
 usage() {
-  echo "Usage: $0 [--source gemini|hyperion] [--enable-service] [--skip-tracker]"
+  echo "Usage: $0 [--source hyperion|gemini] [--skip-tracker]"
   echo
-  echo "  --source gemini     archived Gemini 5.17 (default; works with original LMC)"
-  echo "  --source hyperion   live Hyperion 6.2 .deb (compatibility with original LMC is unclear)"
-  echo "  --enable-service    enable and start the tracking service at boot"
-  echo "  --skip-tracker      only set up the Python app/bindings"
+  echo "Everything is installed under ~/.local/share/leap2midi and this repo's .venv."
+  echo "Afterwards run once in a terminal: sudo ./install-udev.sh"
 }
 
-SKIP_TRACKER=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --source) SOURCE="${2:?missing value}"; shift 2 ;;
-    --enable-service) ENABLE_SERVICE=1; shift ;;
     --skip-tracker) SKIP_TRACKER=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
@@ -42,15 +38,14 @@ case "$SOURCE" in
 esac
 
 if [ "$(uname -m)" != "x86_64" ]; then
-  echo "This installer only supports x86_64 (the vendor ships amd64 binaries)." >&2
+  echo "Only x86_64 is supported (vendor ships amd64 binaries)." >&2
   exit 1
 fi
-
-for cmd in curl ar tar python3 awk sha256sum; do
+for cmd in curl ar tar python3 awk sha256sum pgrep; do
   command -v "$cmd" >/dev/null 2>&1 || { echo "Missing required command: $cmd" >&2; exit 1; }
 done
 
-mkdir -p "$CACHE"
+mkdir -p "$CACHE" "$DATA"
 DEB="$CACHE/$SOURCE.deb"
 SHA_FILE="$CACHE/$SOURCE.sha256"
 
@@ -68,83 +63,56 @@ if [ "$SKIP_TRACKER" -eq 0 ]; then
     fi
   else
     echo "$ACTUAL" > "$SHA_FILE"
-    echo "==> Recorded SHA256 $ACTUAL in $SHA_FILE"
+    echo "==> Recorded SHA256 $ACTUAL"
   fi
 
-  WORK="$(mktemp -d)"
+  WORK="$(mktemp -d /tmp/opencode/leap2midi-install.XXXXXX)"
   trap 'rm -rf "$WORK"' EXIT
   echo "==> Extracting $DEB"
   cd "$WORK"
   ar x "$DEB"
-  DATA="$(find . -maxdepth 1 -name 'data.tar*' -print -quit)"
-  [ -n "$DATA" ] || { echo "No data.tar.* found in .deb" >&2; exit 1; }
+  DATA_ARCHIVE="$(find . -maxdepth 1 -name 'data.tar*' -print -quit)"
+  [ -n "$DATA_ARCHIVE" ] || { echo "No data.tar.* in .deb" >&2; exit 1; }
   mkdir root
-  tar -xf "$DATA" -C root
+  tar -xf "$DATA_ARCHIVE" -C root
 
   HEADER="$(find root -name 'LeapC.h' -print -quit)"
-  LIB="$(find root -name 'libLeapC.so.5' -print -quit)"
+  [ -n "$HEADER" ] && HEADER="$PWD/$HEADER"
+  LIB="$(find root -type f -path '*/ultraleap-hand-tracking-service/libLeapC.so*' -print -quit)"
+  [ -n "$LIB" ] || LIB="$(find root -name 'libLeapC.so.5' -print -quit)"
+  [ -n "$LIB" ] || LIB="$(find root -name 'libLeapC.so.6' -print -quit)"
   [ -n "$LIB" ] || LIB="$(find root -name 'libLeapC.so' -print -quit)"
-  SERVICE_BIN="$(find root -type f -name 'ultraleap-hand-tracking-service' -print -quit)"
-  if [ -z "$SERVICE_BIN" ]; then
-    SERVICE_BIN="$(find root -type f -perm -111 | grep -iE 'tracking|service|leapd' | head -1 || true)"
-  fi
-  VENDOR_UNIT="$(find root -type f -name 'ultraleap-hand-tracking-service.service' -print -quit)"
+  [ -n "$LIB" ] && LIB="$PWD/$LIB"
+  SERVICE_BIN="$(find root -type f -name 'leapd' -print -quit)"
+  [ -n "$SERVICE_BIN" ] && SERVICE_BIN="$PWD/$SERVICE_BIN"
+  [ -n "$SERVICE_BIN" ] || SERVICE_BIN="$(find root -type f -name 'ultraleap-hand-tracking-service' -print -quit)"
+  [ -n "$SERVICE_BIN" ] && SERVICE_BIN="$PWD/$SERVICE_BIN"
 
   [ -n "$HEADER" ] || { echo "LeapC.h not found in package" >&2; exit 1; }
   [ -n "$LIB" ] || { echo "libLeapC.so not found in package" >&2; exit 1; }
   [ -n "$SERVICE_BIN" ] || { echo "Tracking service binary not found in package" >&2; exit 1; }
 
-  echo "==> Installing tracking service to $SDK_ROOT (requires sudo)"
-  sudo mkdir -p "$SDK_ROOT"
-  sudo cp -a root/. "$SDK_ROOT/"
+  echo "==> Installing tracker runtime to $SDK_ROOT"
+  mkdir -p "$SDK_ROOT"
+  cp -a root/. "$SDK_ROOT/"
+  # Convert temporary extraction paths to their installed locations.
+  LIB="$SDK_ROOT/${LIB#$PWD/root/}"
+  HEADER="$SDK_ROOT/${HEADER#$PWD/root/}"
 
-  getent group plugdev >/dev/null 2>&1 || sudo groupadd plugdev
-  id leap >/dev/null 2>&1 || sudo useradd --system --gid plugdev --no-create-home --home-dir /nonexistent leap
-  sudo usermod -aG plugdev "$USER" || true
-
-  echo "==> Installing service configuration (requires sudo)"
-  sudo mkdir -p /etc/ultraleap /var/log/ultraleap /etc/ld.so.conf.d
+  echo "==> Writing user configuration to $USER_CONFIG"
+  mkdir -p "$USER_CONFIG"
   if [ -f root/etc/ultraleap/hand_tracker_config.json ]; then
-    sudo install -m 0644 -o leap -g plugdev root/etc/ultraleap/hand_tracker_config.json /etc/ultraleap/hand_tracker_config.json
+    cp root/etc/ultraleap/hand_tracker_config.json "$USER_CONFIG/hand_tracker_config.json"
   fi
-  sudo install -m 0644 -o leap -g plugdev "$REPO/config/analytics_config.json" /etc/ultraleap/analytics_config.json
-  sudo chown leap:plugdev /etc/ultraleap /var/log/ultraleap
-  INSTALLED_LIBDIR="$PREFIX/$(dirname "${LIB#root/}")"
-  echo "$INSTALLED_LIBDIR" | sudo tee /etc/ld.so.conf.d/leap2midi.conf >/dev/null
-  sudo ldconfig
-
-  echo "==> Installing udev rule (requires sudo)"
-  sudo install -m 0644 "$REPO/udev/99-leap2midi.rules" /etc/udev/rules.d/99-leap2midi.rules
-  sudo udevadm control --reload-rules
-  sudo udevadm trigger --subsystem-match=usb --action=add
-
-  INSTALLED_BIN="$PREFIX/${SERVICE_BIN#root/}"
-  UNIT_TMP="$WORK/ultraleap-hand-tracking-service.service"
-  if [ -n "$VENDOR_UNIT" ] && [ -f "$VENDOR_UNIT" ]; then
-    awk -v exe="$INSTALLED_BIN" '
-      /^ExecStart=/ { print "ExecStart=" exe; next }
-      /^User=/      { print "User=leap"; next }
-      /^Group=/     { print "Group=plugdev"; next }
-      { print }
-    ' "$VENDOR_UNIT" > "$UNIT_TMP"
-  else
-    awk -v exe="$INSTALLED_BIN" '{ gsub(/@EXEC@/, exe); print }' "$REPO/systemd/ultraleap-hand-tracking-service.service.in" > "$UNIT_TMP"
-  fi
-  echo "==> Installing systemd unit (ExecStart=$INSTALLED_BIN)"
-  sudo install -m 0644 "$UNIT_TMP" /etc/systemd/system/ultraleap-hand-tracking-service.service
-  sudo systemctl daemon-reload
-  if [ "$ENABLE_SERVICE" -eq 1 ]; then
-    sudo systemctl enable --now ultraleap-hand-tracking-service
-  else
-    echo "    Service installed but not enabled. Start it with:"
-    echo "      sudo systemctl start ultraleap-hand-tracking-service"
-  fi
+  cp "$REPO/config/analytics_config.json" "$USER_CONFIG/analytics_config.json"
 else
-  echo "==> --skip-tracker: locating existing LeapC SDK for the bindings"
-  HEADER="$(find "$PREFIX" -name 'LeapC.h' -print -quit 2>/dev/null || true)"
-  LIB="$(find "$PREFIX" -name 'libLeapC.so.5' -print -quit 2>/dev/null || true)"
-  [ -n "$LIB" ] || LIB="$(find "$PREFIX" -name 'libLeapC.so' -print -quit 2>/dev/null || true)"
-  [ -n "$HEADER" ] && [ -n "$LIB" ] || { echo "Existing SDK not found under $PREFIX" >&2; exit 1; }
+  echo "==> --skip-tracker: locating existing LeapC SDK"
+  HEADER="$(find "$SDK_ROOT" -name 'LeapC.h' -print -quit 2>/dev/null || true)"
+  LIB="$(find "$SDK_ROOT" -type f -path '*/ultraleap-hand-tracking-service/libLeapC.so*' -print -quit 2>/dev/null || true)"
+  [ -n "$LIB" ] || LIB="$(find "$SDK_ROOT" -name 'libLeapC.so.5' -print -quit 2>/dev/null || true)"
+  [ -n "$LIB" ] || LIB="$(find "$SDK_ROOT" -name 'libLeapC.so.6' -print -quit 2>/dev/null || true)"
+  [ -n "$LIB" ] || LIB="$(find "$SDK_ROOT" -name 'libLeapC.so' -print -quit 2>/dev/null || true)"
+  [ -n "$HEADER" ] && [ -n "$LIB" ] || { echo "Existing SDK not found under $SDK_ROOT" >&2; exit 1; }
 fi
 
 echo "==> Setting up Python environment at $VENV"
@@ -164,24 +132,64 @@ BUILT="$(find "$REPO/vendor/leapc-python-bindings/leapc-cffi/dist" -name '*.whl'
 "$VENV/bin/pip" install --quiet -e "$REPO/vendor/leapc-python-bindings/leapc-python-api"
 "$VENV/bin/pip" install --quiet -e "$REPO"
 
+# leap/__init__.py expects libLeapC.so.5 to exist; Hyperion ships .6.
 CFI="$REPO/vendor/leapc-python-bindings/leapc-cffi/src/leapc_cffi"
 [ -e "$CFI/libLeapC.so.5" ] || ln -s libLeapC.so "$CFI/libLeapC.so.5"
+
+BIN="$SDK_ROOT/usr/bin/leapd"
+
+echo "==> Writing optional user systemd unit"
+mkdir -p "$HOME/.config/systemd/user"
+{
+  echo '[Unit]'
+  echo 'Description=Ultraleap tracker for leap2midi'
+  echo ''
+  echo '[Service]'
+  echo 'Type=simple'
+  echo "Environment=\"LD_LIBRARY_PATH=$(dirname "$LIB")\""
+  echo 'Environment="LIBTRACK_EULA_ALWAYS_ACCEPTED=1"'
+  echo 'Environment="LIBTRACK_DISABLE_CRASH_REPORTING=1"'
+  echo "ExecStart=\"$BIN\""
+  echo 'Restart=on-failure'
+  echo ''
+  echo '[Install]'
+  echo 'WantedBy=default.target'
+} > "$HOME/.config/systemd/user/leap2midi-tracker.service"
 
 echo "==> Creating launcher in ~/.local/bin"
 SITE="$("$VENV/bin/python" -c 'import site; print(site.getsitepackages()[0])')"
 LIBDIR="$(dirname "$LIB")"
+LOG="$DATA/leapd.log"
 mkdir -p "$HOME/.local/bin"
 LAUNCHER="$HOME/.local/bin/leap2midi"
 {
   echo '#!/usr/bin/env bash'
+  echo 'set -e'
   echo "export LEAPSDK_INSTALL_LOCATION=\"$SITE\""
   echo "export LD_LIBRARY_PATH=\"$LIBDIR\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}\""
-  echo "exec \"$VENV/bin/python\" -m leap2midi \"\$@\""
+  echo 'export LIBTRACK_EULA_ALWAYS_ACCEPTED=1'
+  echo 'export LIBTRACK_DISABLE_CRASH_REPORTING=1'
+  echo "BIN=\"$BIN\""
+  echo "LOG=\"$LOG\""
+  echo 'TRACKER_PID=""'
+  echo 'SKIP=0'
+  echo 'for arg in "$@"; do'
+  echo '  case "$arg" in --list-ports|--list-signals|-h|--help) SKIP=1 ;; esac'
+  echo 'done'
+  echo 'if [ "$SKIP" -eq 0 ] && ! pgrep -f "$BIN" >/dev/null 2>&1; then'
+  echo '  "$BIN" >"$LOG" 2>&1 &'
+  echo '  TRACKER_PID=$!'
+  echo '  sleep 1'
+  echo 'fi'
+  echo "\"$VENV/bin/python\" -m leap2midi \"\$@\""
+  echo 'STATUS=$?'
+  echo 'if [ -n "$TRACKER_PID" ]; then kill "$TRACKER_PID" 2>/dev/null || true; fi'
+  echo 'exit $STATUS'
 } > "$LAUNCHER"
 chmod +x "$LAUNCHER"
 
 echo
-echo "Done. Verify with:"
-echo "  $LAUNCHER --list-ports"
+echo "Done. Next, run this once in a terminal (needs root):"
+echo "  sudo $REPO/install-udev.sh"
+echo "Then verify with:"
 echo "  $LAUNCHER --debug"
-echo "Note: plugdev membership takes effect after your next login."
