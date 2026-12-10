@@ -69,6 +69,25 @@ class MidiHubTests(unittest.TestCase):
         hub.close()
         self.assertTrue(port.closed)
 
+    def test_partial_name_does_not_match_longer_port_number(self):
+        port = FakePort("mio10:mio10 DIN 1 24:0")
+        opened: list[str] = []
+
+        def open_output(name, **_kwargs):
+            opened.append(name)
+            return port
+
+        cfg = Config(ports=["mio10 DIN 1"])
+        with (
+            patch(
+                "leap2midi.midi.mido.get_output_names",
+                return_value=["mio10:mio10 DIN 1 24:0", "mio10:mio10 DIN 10 24:9"],
+            ),
+            patch("leap2midi.midi.mido.open_output", side_effect=open_output),
+        ):
+            MidiHub(cfg)
+        self.assertEqual(opened, ["mio10:mio10 DIN 1 24:0"])
+
     def test_send_errors_are_rate_limited(self):
         port = FakePort("dead", fail_send=True)
         cfg = Config(ports=["dead"])
