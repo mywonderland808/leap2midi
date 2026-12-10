@@ -36,7 +36,7 @@ class CliTests(unittest.TestCase):
         out = io.StringIO()
         with redirect_stdout(out):
             self.assertEqual(main(["start", "--help"]), 0)
-        self.assertIn("Usage: leap2midi {start|stop|status}", out.getvalue())
+        self.assertIn("Usage: leap2midi {start|stop|status|restart}", out.getvalue())
 
     @patch("leap2midi.cli.daemon_start", side_effect=RuntimeError("boom"))
     def test_daemon_error_is_a_short_message(self, _start):
@@ -81,6 +81,53 @@ class CliTests(unittest.TestCase):
                         self.assertEqual(main(["--no-config"]), 1)
                 self.assertIn("already running", err.getvalue())
 
+    @patch("leap2midi.cli.daemon_status", return_value=DaemonStatus(running=True, pid=42))
+    @patch("leap2midi.cli.daemon_start")
+    @patch("leap2midi.cli.daemon_stop")
+    def test_restart_command(self, stop, start, status):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(main(["restart"]), 0)
+        stop.assert_called_once()
+        start.assert_called_once()
+        self.assertIn("RUNNING", out.getvalue())
+
+    def test_stall_restarts_daemon_once_then_reports_failure(self):
+        cfg = Config(hands=["L"])
+        hub = MagicMock()
+
+        class FakeTracker:
+            def __init__(self, on_frame, mode):
+                pass
+
+            def start(self):
+                pass
+
+            def stop(self):
+                pass
+
+        fake_module = MagicMock()
+        fake_module.LeapTracker = FakeTracker
+        clock = [0.0]
+
+        def monotonic():
+            clock[0] += 2.0
+            return clock[0]
+
+        with (
+            patch.dict(sys.modules, {"leap2midi.tracker": fake_module}),
+            patch("leap2midi.cli.time.monotonic", side_effect=monotonic),
+            patch("leap2midi.cli.time.sleep"),
+            patch("leap2midi.cli.daemon_stop") as stop,
+            patch("leap2midi.cli.daemon_start") as start,
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(io.StringIO()),
+        ):
+            with self.assertRaisesRegex(CliError, "stalled again"):
+                _run_tracker(cfg, hub)
+        stop.assert_called_once()
+        start.assert_called_once()
+
     def test_stalled_tracking_exits_with_a_clear_message(self):
         cfg = Config(hands=["L"])
         hub = MagicMock()
@@ -107,6 +154,7 @@ class CliTests(unittest.TestCase):
             patch.dict(sys.modules, {"leap2midi.tracker": fake_module}),
             patch("leap2midi.cli.time.monotonic", side_effect=monotonic),
             patch("leap2midi.cli.time.sleep"),
+            patch("leap2midi.cli.MAX_RECOVERIES", 0),
             redirect_stdout(io.StringIO()),
         ):
             with self.assertRaisesRegex(CliError, "Tracking stalled"):

@@ -73,6 +73,7 @@ The tracker is a background daemon owned by the CLI, not by systemd:
 leap2midi status   # RUNNING/STOPPED, PID, uptime, log path
 leap2midi start    # start it idempotently
 leap2midi stop     # stop it (PID is verified before killing)
+leap2midi restart  # stop and start the daemon
 ```
 
 When you run the app and the daemon is stopped, it is started automatically
@@ -84,7 +85,10 @@ launcher environment is missing (for example, when calling
 `python -m leap2midi` directly instead of the `leap2midi` launcher).
 
 The app releases held notes on Ctrl+C, SIGTERM or SIGHUP, so a hardware synth
-is not left with stuck notes when the process ends.
+is not left with stuck notes when the process ends. If tracking stalls (no
+frames for 5 seconds), it releases notes and restarts the daemon once
+automatically; if the stream still does not return, it exits with a message
+asking you to replug the controller.
 
 ## Run
 
@@ -167,8 +171,7 @@ clamped. `yaw` usually needs little or no narrowing.
 - **App exits with "Tracking stalled":** the tracker process is alive but its
   camera stream stopped delivering frames (the service log shows
   `error receiving video frames` and a frozen `frame_id`). Restart the tracker
-  with `leap2midi stop` and `leap2midi start`; if it recurs, replug the
-  controller.
+  with `leap2midi restart`; if it recurs, replug the controller.
 - **No MIDI messages:** run `leap2midi --list-ports` and verify the exact port
   name in your config or `--port` flag.
 - **DAW cannot see the port:** check `aconnect -l`; grant the application access

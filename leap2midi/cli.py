@@ -21,11 +21,13 @@ from .daemon import ensure_running, start as daemon_start, status as daemon_stat
 from .mapping import SIGNALS, HandMapper, effective_signal
 from .midi import MidiHub, list_ports
 
-LIFECYCLE_COMMANDS = {"start", "stop", "status"}
+LIFECYCLE_COMMANDS = {"start", "stop", "status", "restart"}
 # Allow longer for the very first frame; after that, a gap means the vendor
 # service stopped delivering tracking events (its camera stream stalled).
 NO_FIRST_FRAME_TIMEOUT = 10.0
 STALL_TIMEOUT = 5.0
+MAX_RECOVERIES = 1
+RECOVERY_PAUSE = 2.0
 
 
 class CliError(Exception):
@@ -38,10 +40,11 @@ class CliError(Exception):
 
 def _lifecycle_help() -> str:
     return (
-        "Usage: leap2midi {start|stop|status}\n\n"
-        "  start   start the tracker daemon (idempotent)\n"
-        "  stop    stop it (the PID is verified before killing)\n"
-        "  status  show RUNNING/STOPPED, PID, uptime and log path"
+        "Usage: leap2midi {start|stop|status|restart}\n\n"
+        "  start    start the tracker daemon (idempotent)\n"
+        "  stop     stop it (the PID is verified before killing)\n"
+        "  status   show RUNNING/STOPPED, PID, uptime and log path\n"
+        "  restart  stop and start the daemon"
     )
 
 
@@ -96,6 +99,10 @@ def _daemon_command(command: str, rest: list[str]) -> int:
             state = daemon_start()
         elif command == "stop":
             state = daemon_stop()
+        elif command == "restart":
+            daemon_stop()
+            daemon_start()
+            state = daemon_status()
         else:
             state = daemon_status()
     except (RuntimeError, OSError) as exc:
@@ -110,9 +117,10 @@ def _parser() -> argparse.ArgumentParser:
         description="Map Leap Motion hand tracking to MIDI. No port is used unless configured.",
         epilog=(
             "Daemon commands (use instead of these options):\n"
-            "  leap2midi start   start the tracker daemon\n"
-            "  leap2midi stop    stop it (PID is verified)\n"
-            "  leap2midi status  show RUNNING/STOPPED, PID and log path"
+            "  leap2midi start    start the tracker daemon\n"
+            "  leap2midi stop     stop it (PID is verified)\n"
+            "  leap2midi status   show RUNNING/STOPPED, PID and log path\n"
+            "  leap2midi restart  stop and start the daemon"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -189,6 +197,16 @@ def _apply_overrides(cfg: Config, args: argparse.Namespace) -> None:
         cfg.debug = True
 
 
+def _release_all(mapper: HandMapper, cfg: Config, hub: MidiHub, pending: dict) -> None:
+    """Send best-effort note-off and flush pending messages."""
+    for label, channel in (("L", cfg.channel_left), ("R", cfg.channel_right)):
+        for _key, msg in mapper.release(label, channel):
+            hub.send(msg)
+    for msg in list(pending.values()):
+        hub.send(msg)
+    pending.clear()
+
+
 def _run_tracker(cfg: Config, hub: MidiHub) -> None:
     """Run the tracking loop until Ctrl+C, SIGTERM, SIGHUP or a callback error."""
     mapper = HandMapper(cfg)
@@ -239,27 +257,30 @@ def _run_tracker(cfg: Config, hub: MidiHub) -> None:
         except ValueError:
             pass  # signal handlers can only be installed in the main thread
 
-    try:
+    def connect():
         # Imported late so port/signal listing works without the vendor bindings.
         try:
             from .tracker import LeapTracker
         except (ImportError, RuntimeError, OSError) as exc:
             raise CliError(f"Could not load tracking bindings: {exc}") from exc
         try:
-            tracker = LeapTracker(on_frame, mode=cfg.mode)
+            new_tracker = LeapTracker(on_frame, mode=cfg.mode)
         except (RuntimeError, ValueError) as exc:
             raise CliError(f"Could not initialise tracking: {exc}") from exc
-
         print(f"Connecting to hand tracking service ({cfg.mode} mode)...", flush=True)
         try:
-            tracker.start()
+            new_tracker.start()
         except (RuntimeError, OSError, ValueError) as exc:
             try:
-                tracker.stop()
+                new_tracker.stop()
             except Exception:
                 pass
             raise CliError(f"Could not start tracking: {exc}") from exc
+        return new_tracker
 
+    recoveries = 0
+    try:
+        tracker = connect()
         print("Tracking active. Press Ctrl+C to stop.", flush=True)
         started_at = time.monotonic()
         try:
@@ -268,10 +289,31 @@ def _run_tracker(cfg: Config, hub: MidiHub) -> None:
                 reference = last_frame if last_frame is not None else started_at
                 timeout = STALL_TIMEOUT if last_frame is not None else NO_FIRST_FRAME_TIMEOUT
                 if now - reference > timeout:
-                    raise CliError(
-                        f"Tracking stalled: no frames for {now - reference:.0f}s. "
-                        "Restart the tracker; if it persists, replug the controller."
+                    if recoveries >= MAX_RECOVERIES:
+                        raise CliError(
+                            "Tracking stalled again after a restart; replug the controller"
+                        )
+                    recoveries += 1
+                    print(
+                        "Tracking stalled; restarting the tracker once...",
+                        file=sys.stderr,
+                        flush=True,
                     )
+                    _release_all(mapper, cfg, hub, pending)
+                    try:
+                        tracker.stop()
+                    except Exception:
+                        pass
+                    try:
+                        daemon_stop()
+                        time.sleep(RECOVERY_PAUSE)
+                        daemon_start()
+                        tracker = connect()
+                    except (RuntimeError, OSError, CliError) as exc:
+                        raise CliError(f"Tracker recovery failed: {exc}") from exc
+                    last_frame = None
+                    started_at = time.monotonic()
+                    continue
                 if pending and (now - last_flush) >= 1.0 / cfg.max_hz:
                     for msg in list(pending.values()):
                         hub.send(msg)
@@ -285,11 +327,7 @@ def _run_tracker(cfg: Config, hub: MidiHub) -> None:
         finally:
             # Best-effort note-off: a stuck note on a hardware synth is worse
             # than a redundant message. MidiHub.send() never raises.
-            for label, channel in (("L", cfg.channel_left), ("R", cfg.channel_right)):
-                for _key, msg in mapper.release(label, channel):
-                    hub.send(msg)
-            for msg in list(pending.values()):
-                hub.send(msg)
+            _release_all(mapper, cfg, hub, pending)
             try:
                 tracker.stop()
             except Exception as exc:
