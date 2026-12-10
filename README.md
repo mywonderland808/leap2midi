@@ -16,7 +16,7 @@ config entry, the app runs in monitor-only mode and sends no MIDI.
   finger on/off notes; per-signal channels and CC numbers are configurable.
 - Smoothing, deadzone, rate limiting and calibration limits.
 - Multiple simultaneous outputs: hardware MIDI ports and virtual ports.
-- Optional, opt-in `systemd --user` unit and full uninstall workflow.
+- CLI-managed tracker daemon (`start` / `stop` / `status`) and full uninstall workflow.
 
 ## Requirements
 
@@ -46,7 +46,6 @@ Other installer flags:
 | Flag | Purpose |
 | --- | --- |
 | `--accept-eula` | Accept the Ultraleap EULA non-interactively via `leapctl eula -y`. |
-| `--with-user-unit` | Also write a `systemd --user` unit (not enabled automatically). |
 | `--prune-cache` | Delete cached `.deb` files after install; checksums are kept. |
 | `--skip-tracker` | Rebuild only the Python side using the existing local SDK. |
 
@@ -58,7 +57,7 @@ Installed locations (XDG variables are honoured):
 | `$XDG_DATA_HOME/ultraleap` | Ultraleap config and logs |
 | `$XDG_CACHE_HOME/leap2midi` | Downloaded `.deb` and checksum |
 | `.venv/` in this repo | Python environment and built CFFI bindings |
-| `~/.local/bin/leap2midi` | Launcher (starts the tracker if needed, reuses it afterwards) |
+| `~/.local/bin/leap2midi` | Launcher (sets env; daemon controlled via `start`/`stop`/`status`) |
 | `$XDG_CONFIG_HOME/leap2midi/config.toml` | Your configuration |
 
 The installer sets `LIBTRACK_LDAT_DIR` so the service finds its 13 tracking
@@ -66,12 +65,20 @@ models under the user-local install path instead of the hardcoded
 `/usr/share/ultraleap`. The downloaded `.deb` stays cached for offline
 reinstalls; use `--prune-cache` or `./uninstall.sh --cache-only` to remove it.
 
-To enable the optional user unit later:
+## Daemon lifecycle
+
+The tracker is a background daemon owned by the CLI, not by systemd:
 
 ```bash
-./install.sh --with-user-unit
-systemctl --user enable --now leap2midi-tracker
+leap2midi status   # RUNNING/STOPPED, PID, uptime, log path
+leap2midi start    # start it idempotently
+leap2midi stop     # stop it (PID is verified before killing)
 ```
+
+When you run the app and the daemon is stopped, it is started automatically
+with a visible notice: `Tracker started (PID …). Stop with 'leap2midi stop'`.
+The PID file lives in `$XDG_RUNTIME_DIR/leap2midi/leapd.pid` (fallback:
+`$XDG_DATA_HOME`), and logs go to `$XDG_DATA_HOME/leap2midi/leapd.log`.
 
 ## Run
 
