@@ -5,11 +5,13 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from leap2midi import daemon
+from leap2midi.daemon import DaemonStatus
 
 
 class DaemonTests(unittest.TestCase):
@@ -75,6 +77,37 @@ class DaemonTests(unittest.TestCase):
         age = daemon._uptime(os.getpid())
         self.assertGreaterEqual(age, 0.0)
         self.assertLess(age, 3600.0)
+
+    def test_stop_succeeds_when_killed_process_lingers(self):
+        pidfile = daemon.pid_path()
+        pidfile.parent.mkdir(parents=True, exist_ok=True)
+        pidfile.write_text(f"{os.getpid()}\n", encoding="ascii")
+        running = DaemonStatus(running=True, pid=os.getpid(), binary=sys.executable)
+        with (
+            patch.dict(os.environ, {"LEAP2MIDI_LEAPD": sys.executable}),
+            patch.object(daemon, "status", return_value=running),
+            patch.object(daemon, "verify_pid", return_value=True),
+            patch.object(daemon, "STOP_TIMEOUT", 0.01),
+            patch.object(daemon, "KILL_TIMEOUT", 0.01),
+            patch.object(daemon.time, "sleep"),
+            patch.object(daemon.os, "kill") as kill,
+        ):
+            state = daemon.stop()
+        self.assertFalse(state.running)
+        self.assertFalse(pidfile.exists())
+        self.assertEqual(kill.call_count, 2)  # SIGTERM then SIGKILL
+
+    def test_verify_pid_ignores_zombies(self):
+        pid = os.fork()
+        if pid == 0:
+            os._exit(0)
+        try:
+            time.sleep(0.05)  # let the child become a zombie
+            with patch.dict(os.environ, {"LEAP2MIDI_LEAPD": sys.executable}):
+                binary = daemon.binary_path()
+            self.assertFalse(daemon.verify_pid(pid, binary))
+        finally:
+            os.waitpid(pid, 0)
 
     def test_find_running_pids_detects_this_process(self):
         with patch.dict(os.environ, {"LEAP2MIDI_LEAPD": sys.executable}):

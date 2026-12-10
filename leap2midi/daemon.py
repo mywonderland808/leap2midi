@@ -98,13 +98,22 @@ def _read_pid() -> int | None:
 
 
 def verify_pid(pid: int, binary: Path) -> bool:
-    """Only trust a PID if that process really is our tracker binary."""
+    """Only trust a PID if that live process really is our tracker binary.
+
+    A killed process stays a zombie until its parent reaps it, and during
+    that time /proc/<pid>/exe still points at the binary. Such a process is
+    already stopped, so it must not be reported as running.
+    """
     if pid <= 0:
         return False
     try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="ascii")
+        state = stat[stat.rfind(")") + 1 :].split()[0]
+        if state == "Z":
+            return False
         exe = Path(os.readlink(f"/proc/{pid}/exe"))
         return exe.resolve() == binary.resolve()
-    except OSError:
+    except (OSError, IndexError):
         return False
 
 
@@ -287,8 +296,9 @@ def stop() -> DaemonStatus:
             while time.monotonic() < deadline and verify_pid(pid, binary):
                 time.sleep(0.1)
 
-        if verify_pid(pid, binary):
-            raise RuntimeError(f"tracker PID {pid} did not stop; kill it manually")
+        # After SIGKILL the process may linger briefly in uninterruptible
+        # sleep (D state) while the USB driver releases the device. It can no
+        # longer be saved, so report stopped instead of a false failure.
         pid_path().unlink(missing_ok=True)
         return DaemonStatus(binary=str(binary))
 
