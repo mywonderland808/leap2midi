@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import sys
 import tempfile
 import threading
@@ -11,7 +12,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from leap2midi.cli import _run_tracker, main
+from leap2midi.cli import CliError, _run_tracker, _single_instance, main
 from leap2midi.config import Config
 from leap2midi.daemon import DaemonStatus
 from tests.test_mapping import Hand
@@ -59,6 +60,26 @@ class CliTests(unittest.TestCase):
             with redirect_stderr(err):
                 self.assertEqual(main(["--config", str(path)]), 2)
         self.assertIn("Configuration error", err.getvalue())
+
+    def test_single_instance_lock(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict(os.environ, {"XDG_RUNTIME_DIR": tmp}):
+                with _single_instance():
+                    with self.assertRaisesRegex(CliError, "already running"):
+                        with _single_instance():
+                            pass
+                # The lock is released when the app exits.
+                with _single_instance():
+                    pass
+
+    def test_second_launch_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict(os.environ, {"XDG_RUNTIME_DIR": tmp}):
+                with _single_instance():
+                    err = io.StringIO()
+                    with redirect_stderr(err):
+                        self.assertEqual(main(["--no-config"]), 1)
+                self.assertIn("already running", err.getvalue())
 
     def test_stop_event_releases_held_notes(self):
         cfg = Config(hands=["L"])

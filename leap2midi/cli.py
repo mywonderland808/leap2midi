@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
+import os
 import signal
 import sys
 import threading
 import time
 import tomllib
+from contextlib import contextmanager
 from pathlib import Path
 
 import mido
@@ -36,6 +39,45 @@ def _lifecycle_help() -> str:
         "  stop    stop it (the PID is verified before killing)\n"
         "  status  show RUNNING/STOPPED, PID, uptime and log path"
     )
+
+
+def _app_lock_path() -> Path:
+    base = os.environ.get(
+        "XDG_RUNTIME_DIR",
+        os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local/share")),
+    )
+    return Path(base) / "leap2midi" / "app.lock"
+
+
+@contextmanager
+def _single_instance():
+    """Hold an exclusive lock for the whole app run.
+
+    The kernel releases the lock automatically if the process dies, so the
+    PID stored in the file is only used to make the error message useful.
+    """
+    path = _app_lock_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+", encoding="ascii") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            handle.seek(0)
+            pid = handle.read().strip() or "unknown"
+            raise CliError(
+                f"leap2midi is already running (PID {pid}); stop it before launching again"
+            ) from None
+        handle.seek(0)
+        handle.truncate()
+        handle.write(f"{os.getpid()}\n")
+        handle.flush()
+        try:
+            yield
+        finally:
+            handle.seek(0)
+            handle.truncate()
+            handle.flush()
+            fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def _daemon_command(command: str, rest: list[str]) -> int:
@@ -269,40 +311,43 @@ def _run_app(argv: list[str]) -> int:
         _print_signals(cfg)
         return 0
 
-    try:
-        cfg.validate()
-    except ValueError as exc:
-        raise CliError(f"Configuration error: {exc}", 2) from exc
-
-    try:
-        hub = MidiHub(cfg)
-    except (ValueError, OSError) as exc:
-        raise CliError(f"MIDI error: {exc}", 2) from exc
-
-    try:
-        if hub.descriptions:
-            print("MIDI outputs: " + ", ".join(hub.descriptions))
-        else:
-            print("MONITOR-ONLY: no MIDI ports configured; configure --port or --virtual to send MIDI")
+    # Only the actual tracking run is single-instance; listing and daemon
+    # commands must keep working while an app is connected.
+    with _single_instance():
+        try:
+            cfg.validate()
+        except ValueError as exc:
+            raise CliError(f"Configuration error: {exc}", 2) from exc
 
         try:
-            was_running = daemon_status().running
-            tracker_state = ensure_running()
-        except (RuntimeError, OSError) as exc:
-            raise CliError(f"Tracker error: {exc}") from exc
-        if tracker_state.error:
-            raise CliError(f"Tracker error: {tracker_state.error}")
-        if not tracker_state.running:
-            raise CliError("Tracker is not running; run 'leap2midi start'")
-        if not was_running and tracker_state.pid is not None:
-            print(
-                f"Tracker started (PID {tracker_state.pid}). Stop with 'leap2midi stop'.",
-                flush=True,
-            )
+            hub = MidiHub(cfg)
+        except (ValueError, OSError) as exc:
+            raise CliError(f"MIDI error: {exc}", 2) from exc
 
-        _run_tracker(cfg, hub)
-    finally:
-        hub.close()
+        try:
+            if hub.descriptions:
+                print("MIDI outputs: " + ", ".join(hub.descriptions))
+            else:
+                print("MONITOR-ONLY: no MIDI ports configured; configure --port or --virtual to send MIDI")
+
+            try:
+                was_running = daemon_status().running
+                tracker_state = ensure_running()
+            except (RuntimeError, OSError) as exc:
+                raise CliError(f"Tracker error: {exc}") from exc
+            if tracker_state.error:
+                raise CliError(f"Tracker error: {tracker_state.error}")
+            if not tracker_state.running:
+                raise CliError("Tracker is not running; run 'leap2midi start'")
+            if not was_running and tracker_state.pid is not None:
+                print(
+                    f"Tracker started (PID {tracker_state.pid}). Stop with 'leap2midi stop'.",
+                    flush=True,
+                )
+
+            _run_tracker(cfg, hub)
+        finally:
+            hub.close()
     return 0
 
 
