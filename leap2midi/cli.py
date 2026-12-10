@@ -290,6 +290,8 @@ def _run_app(argv: list[str]) -> int:
             tracker_state = ensure_running()
         except (RuntimeError, OSError) as exc:
             raise CliError(f"Tracker error: {exc}") from exc
+        if tracker_state.error:
+            raise CliError(f"Tracker error: {tracker_state.error}")
         if not tracker_state.running:
             raise CliError("Tracker is not running; run 'leap2midi start'")
         if not was_running and tracker_state.pid is not None:
