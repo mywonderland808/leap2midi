@@ -26,8 +26,8 @@ z = [-100.0, 100.0]
 speed = [0.0, 2000.0]
 # Rotation limits are in radians; the defaults cover the full -pi..+pi circle.
 # Narrow them to spread a comfortable wrist motion across the whole CC range:
-# roll = [-1.0, 1.2]
-# pitch = [-0.3, 0.3]
+# roll = [-1.0, 1.0]
+# pitch = [-0.5, 0.5]
 # yaw = [-2.5, 2.5]
 
 # Per-signal overrides. Run `leap2midi --list-signals` to see all keys.
