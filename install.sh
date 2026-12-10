@@ -105,6 +105,28 @@ if [ "$SKIP_TRACKER" -eq 0 ]; then
   cp "$REPO/config/control_panel_config.json" "$USER_CONFIG/control_panel_config.json"
   cp "$REPO/config/analytics_config.json" "$USER_CONFIG/analytics_config.json"
 
+  # The vendor default config enables device reboot when video frames stop.
+  # User-local configs written by the control panel omit these keys, which
+  # leaves a stalled camera stream without any automatic recovery.
+  echo "==> Enabling vendor device-reboot timeouts"
+  python3 - "$USER_CONFIG/hand_tracker_config.json" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+try:
+    current = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+except (OSError, ValueError):
+    current = {}
+defaults = {
+    "no_video_device_reboot_timeout": 3000,
+    "no_imu_device_reboot_timeout": 1500,
+}
+if any(key not in current for key in defaults):
+    path.write_text(json.dumps({**defaults, **current}, indent=2) + "\n", encoding="utf-8")
+PY
+
   echo "==> Checking Ultraleap EULA status"
   EULA_CHECKED=1
   EULA_BIN="$SDK_ROOT/usr/bin/leapd"

@@ -62,8 +62,11 @@ Installed locations (XDG variables are honoured):
 
 The installer sets `LIBTRACK_LDAT_DIR` so the service finds its 13 tracking
 models under the user-local install path instead of the hardcoded
-`/usr/share/ultraleap`. The downloaded `.deb` stays cached for offline
-reinstalls; use `--prune-cache` or `./uninstall.sh --cache-only` to remove it.
+`/usr/share/ultraleap`. It also ensures the vendor's device-reboot timeouts
+(`no_video_device_reboot_timeout`, `no_imu_device_reboot_timeout`) are present
+in `$XDG_DATA_HOME/ultraleap/hand_tracker_config.json`, preserving any values
+you already set. The downloaded `.deb` stays cached for offline reinstalls;
+use `--prune-cache` or `./uninstall.sh --cache-only` to remove it.
 
 ## Daemon lifecycle
 
