@@ -18,14 +18,16 @@ read and accept the Ultraleap EULA.
 
 ## Guidelines
 
-- Run the unit tests and `bash -n install.sh install-udev.sh uninstall.sh uninstall-udev.sh`
-  before opening a pull request.
+- Run the unit tests, `ruff check leap2midi tests` (configured in
+  `pyproject.toml`) and `bash -n install.sh install-udev.sh uninstall.sh
+  uninstall-udev.sh` before opening a pull request.
 - Do not commit proprietary binaries, downloaded `.deb` files, venv contents or
   generated build artifacts.
 - Keep MIDI mapping decisions in `config.py` / `mapping.py` so the v2 TUI can
   reuse the same core modules.
 - Tracker lifecycle lives in `daemon.py`; use `leap2midi start|stop|status`
-  instead of spawning `leapd` ad hoc.
+  instead of spawning `leapd` ad hoc. Tests can point `LEAP2MIDI_LEAPD` at a
+  fake executable to exercise start/stop without the vendor service.
 - Update `README.md` when flags, defaults, or install steps change.
 
 ## Reporting issues

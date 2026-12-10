@@ -26,8 +26,8 @@ config entry, the app runs in monitor-only mode and sends no MIDI.
 - **Python 3.11+** (`config.py` uses `tomllib`).
 - An original Leap Motion Controller (`f182:0003`). Leap Motion Controller 2,
   SIR170 and 3Di are **not** tested.
-- `curl`, `tar`, `ar`, `awk`, `sha256sum`, `pgrep` and a C compiler (for the
-  vendored CFFI bindings).
+- `curl`, `tar`, `ar`, `awk`, `grep`, `find`, `sha256sum`, `pgrep` and a C
+  compiler (for the vendored CFFI bindings).
 - Root access once, to install the udev rule.
 
 ## Install
@@ -78,7 +78,13 @@ leap2midi stop     # stop it (PID is verified before killing)
 When you run the app and the daemon is stopped, it is started automatically
 with a visible notice: `Tracker started (PID …). Stop with 'leap2midi stop'`.
 The PID file lives in `$XDG_RUNTIME_DIR/leap2midi/leapd.pid` (fallback:
-`$XDG_DATA_HOME`), and logs go to `$XDG_DATA_HOME/leap2midi/leapd.log`.
+`$XDG_DATA_HOME`), logs go to `$XDG_DATA_HOME/leap2midi/leapd.log`, and all
+three commands print the log path. `status` reports `UNAVAILABLE` when the
+launcher environment is missing (for example, when calling
+`python -m leap2midi` directly instead of the `leap2midi` launcher).
+
+The app releases held notes on Ctrl+C, SIGTERM or SIGHUP, so a hardware synth
+is not left with stuck notes when the process ends.
 
 ## Run
 
@@ -101,6 +107,7 @@ exit immediately and do not connect to tracking.
 
 | Flag | Useful? | Meaning |
 | --- | --- | --- |
+| `--version` | yes | Print the version and exit. |
 | `--config PATH` | yes | Use a different config file. |
 | `--no-config` | yes | Ignore the config file entirely. |
 | `--port NAME` | yes | Real MIDI output; repeatable. Partial names allowed. |
@@ -119,10 +126,12 @@ exit immediately and do not connect to tracking.
 
 ## Configuration
 
-A starter config is created at `$XDG_CONFIG_HOME/leap2midi/config.toml`
-(default: `~/.config/leap2midi/config.toml`). It has no ports set, so the app
-starts in monitor-only mode. See `config.example.toml` for all options and
-`leap2midi --list-signals` for signal keys.
+If `$XDG_CONFIG_HOME/leap2midi/config.toml` (default:
+`~/.config/leap2midi/config.toml`) does not exist, the built-in defaults are
+used: no ports are set, so the app runs in monitor-only mode. To customise it,
+copy `config.example.toml` to that path and edit it; run
+`leap2midi --list-signals` for all signal keys. Unknown keys produce a warning
+and misspelled signal names are rejected with a clear error.
 
 Set `midi.hands = ["L"]` or `["R"]` to use only one hand (or pass `--hand L` /
 `--hand R`). Otherwise both hands are mapped, using `channel_left` and
@@ -138,7 +147,7 @@ Default mapping (left hand → channel 1, right hand → channel 2):
 | Per-finger curl | CC 10–14 |
 | Per-finger tip X/Y/Z | CC 15–29 |
 | Finger extended / retracted | Notes 60–64 |
-| Palm Y as pitch bend, pinch as channel pressure | Disabled by default |
+| Generic `pitch` (pitch bend) and `pressure` (channel pressure) signals | Disabled by default |
 
 Continuous values are normalised to the `[limits]` interaction box, smoothed
 with an EMA, filtered by a deadzone, and rate-limited to `max_hz`.
