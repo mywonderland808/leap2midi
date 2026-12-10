@@ -19,7 +19,9 @@ from pathlib import Path
 READY_MARKER = "Server Listening Settings"
 START_TIMEOUT = 10.0
 STOP_TIMEOUT = 2.0
-KILL_TIMEOUT = 2.0
+# leapd can linger in uninterruptible sleep while the USB driver releases the
+# device; wait long enough that a following `start` cannot adopt a dying PID.
+KILL_TIMEOUT = 15.0
 
 
 def _data_dir() -> Path:
@@ -285,22 +287,25 @@ def stop() -> DaemonStatus:
         deadline = time.monotonic() + STOP_TIMEOUT
         while time.monotonic() < deadline:
             if not verify_pid(pid, binary):
-                break
+                pid_path().unlink(missing_ok=True)
+                return DaemonStatus(binary=str(binary))
             time.sleep(0.1)
-        else:
-            try:
-                os.kill(pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            deadline = time.monotonic() + KILL_TIMEOUT
-            while time.monotonic() < deadline and verify_pid(pid, binary):
-                time.sleep(0.1)
 
-        # After SIGKILL the process may linger briefly in uninterruptible
-        # sleep (D state) while the USB driver releases the device. It can no
-        # longer be saved, so report stopped instead of a false failure.
-        pid_path().unlink(missing_ok=True)
-        return DaemonStatus(binary=str(binary))
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pid_path().unlink(missing_ok=True)
+            return DaemonStatus(binary=str(binary))
+        deadline = time.monotonic() + KILL_TIMEOUT
+        while time.monotonic() < deadline:
+            if not verify_pid(pid, binary):
+                pid_path().unlink(missing_ok=True)
+                return DaemonStatus(binary=str(binary))
+            time.sleep(0.1)
+
+        # Only now, after a generous wait, report failure; otherwise a quick
+        # `start` could adopt a process that is still shutting down.
+        raise RuntimeError(f"tracker PID {pid} did not stop; kill it manually")
 
 
 def ensure_running() -> DaemonStatus:

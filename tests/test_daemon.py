@@ -78,7 +78,31 @@ class DaemonTests(unittest.TestCase):
         self.assertGreaterEqual(age, 0.0)
         self.assertLess(age, 3600.0)
 
-    def test_stop_succeeds_when_killed_process_lingers(self):
+    def test_stop_waits_for_the_process_to_exit(self):
+        pidfile = daemon.pid_path()
+        pidfile.parent.mkdir(parents=True, exist_ok=True)
+        pidfile.write_text(f"{os.getpid()}\n", encoding="ascii")
+        running = DaemonStatus(running=True, pid=os.getpid(), binary=sys.executable)
+        calls = [0]
+
+        def verify(*_args):
+            calls[0] += 1
+            return calls[0] <= 2  # still alive at the pre-check, then gone
+
+        with (
+            patch.dict(os.environ, {"LEAP2MIDI_LEAPD": sys.executable}),
+            patch.object(daemon, "status", return_value=running),
+            patch.object(daemon, "verify_pid", side_effect=verify),
+            patch.object(daemon, "STOP_TIMEOUT", 0.01),
+            patch.object(daemon.time, "sleep"),
+            patch.object(daemon.os, "kill") as kill,
+        ):
+            state = daemon.stop()
+        self.assertFalse(state.running)
+        self.assertFalse(pidfile.exists())
+        kill.assert_called_once()  # graceful stop was enough
+
+    def test_stop_reports_failure_if_process_never_exits(self):
         pidfile = daemon.pid_path()
         pidfile.parent.mkdir(parents=True, exist_ok=True)
         pidfile.write_text(f"{os.getpid()}\n", encoding="ascii")
@@ -92,10 +116,10 @@ class DaemonTests(unittest.TestCase):
             patch.object(daemon.time, "sleep"),
             patch.object(daemon.os, "kill") as kill,
         ):
-            state = daemon.stop()
-        self.assertFalse(state.running)
-        self.assertFalse(pidfile.exists())
+            with self.assertRaisesRegex(RuntimeError, "did not stop"):
+                daemon.stop()
         self.assertEqual(kill.call_count, 2)  # SIGTERM then SIGKILL
+        self.assertTrue(pidfile.exists())  # still running, so keep the PID file
 
     def test_verify_pid_ignores_zombies(self):
         pid = os.fork()
