@@ -164,6 +164,11 @@ clamped. `yaw` usually needs little or no narrowing.
   `$XDG_DATA_HOME/leap2midi/leapd.log`. Look for `LMC detected`, an EULA
   refusal, `Found 0 LDATS`, or `Failed to open`. Re-run `./install.sh
   --accept-eula` or `sudo ./install-udev.sh` as indicated.
+- **App exits with "Tracking stalled":** the tracker process is alive but its
+  camera stream stopped delivering frames (the service log shows
+  `error receiving video frames` and a frozen `frame_id`). Restart the tracker
+  with `leap2midi stop` and `leap2midi start`; if it recurs, replug the
+  controller.
 - **No MIDI messages:** run `leap2midi --list-ports` and verify the exact port
   name in your config or `--port` flag.
 - **DAW cannot see the port:** check `aconnect -l`; grant the application access

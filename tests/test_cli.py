@@ -81,6 +81,37 @@ class CliTests(unittest.TestCase):
                         self.assertEqual(main(["--no-config"]), 1)
                 self.assertIn("already running", err.getvalue())
 
+    def test_stalled_tracking_exits_with_a_clear_message(self):
+        cfg = Config(hands=["L"])
+        hub = MagicMock()
+
+        class FakeTracker:
+            def __init__(self, on_frame, mode):
+                pass
+
+            def start(self):
+                pass
+
+            def stop(self):
+                pass
+
+        fake_module = MagicMock()
+        fake_module.LeapTracker = FakeTracker
+        clock = [0.0]
+
+        def monotonic():
+            clock[0] += 6.0
+            return clock[0]
+
+        with (
+            patch.dict(sys.modules, {"leap2midi.tracker": fake_module}),
+            patch("leap2midi.cli.time.monotonic", side_effect=monotonic),
+            patch("leap2midi.cli.time.sleep"),
+            redirect_stdout(io.StringIO()),
+        ):
+            with self.assertRaisesRegex(CliError, "Tracking stalled"):
+                _run_tracker(cfg, hub)
+
     def test_stop_event_releases_held_notes(self):
         cfg = Config(hands=["L"])
         hub = MagicMock()

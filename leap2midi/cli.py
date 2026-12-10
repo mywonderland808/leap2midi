@@ -22,6 +22,10 @@ from .mapping import SIGNALS, HandMapper, effective_signal
 from .midi import MidiHub, list_ports
 
 LIFECYCLE_COMMANDS = {"start", "stop", "status"}
+# Allow longer for the very first frame; after that, a gap means the vendor
+# service stopped delivering tracking events (its camera stream stalled).
+NO_FIRST_FRAME_TIMEOUT = 10.0
+STALL_TIMEOUT = 5.0
 
 
 class CliError(Exception):
@@ -192,9 +196,13 @@ def _run_tracker(cfg: Config, hub: MidiHub) -> None:
     last_flush = 0.0
     stop = threading.Event()
     callback_error: list[str] = []
+    last_frame: float | None = None
 
     def on_frame(hands) -> None:
+        nonlocal last_frame
         try:
+            # Every tracking event counts, even one containing no hands.
+            last_frame = time.monotonic()
             seen: set[str] = set()
             for label, hand in hands:
                 if label not in cfg.hands:
@@ -253,9 +261,17 @@ def _run_tracker(cfg: Config, hub: MidiHub) -> None:
             raise CliError(f"Could not start tracking: {exc}") from exc
 
         print("Tracking active. Press Ctrl+C to stop.", flush=True)
+        started_at = time.monotonic()
         try:
             while not stop.is_set():
                 now = time.monotonic()
+                reference = last_frame if last_frame is not None else started_at
+                timeout = STALL_TIMEOUT if last_frame is not None else NO_FIRST_FRAME_TIMEOUT
+                if now - reference > timeout:
+                    raise CliError(
+                        f"Tracking stalled: no frames for {now - reference:.0f}s. "
+                        "Restart the tracker; if it persists, replug the controller."
+                    )
                 if pending and (now - last_flush) >= 1.0 / cfg.max_hz:
                     for msg in list(pending.values()):
                         hub.send(msg)
