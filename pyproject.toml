@@ -14,3 +14,9 @@ leap2midi = "leap2midi.cli:main"
 
 [tool.setuptools]
 packages = ["leap2midi"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]

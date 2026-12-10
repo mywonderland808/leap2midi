@@ -109,10 +109,10 @@ def _parser() -> argparse.ArgumentParser:
 
 def _print_signals(cfg: Config) -> None:
     print(f"{'key':28} {'kind':9} {'number':6} enabled")
-    for signal in SIGNALS:
-        effective = effective_signal(signal.key, cfg)
+    for item in SIGNALS:
+        effective = effective_signal(item.key, cfg)
         print(
-            f"{signal.key:28} {effective.kind:9} {effective.number:<6} "
+            f"{item.key:28} {effective.kind:9} {effective.number:<6} "
             f"{'yes' if effective.enabled else 'no'}"
         )
     print("\nOverride with [signals.<key>] enabled/number or cc/note/channel in config.toml")
