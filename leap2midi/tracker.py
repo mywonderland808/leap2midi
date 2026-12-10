@@ -51,4 +51,8 @@ class LeapTracker:
             raise RuntimeError(f"could not start tracking: {exc}") from exc
 
     def stop(self) -> None:
-        self.connection.disconnect()
+        """Disconnect; safe to call more than once or after a failed start."""
+        try:
+            self.connection.disconnect()
+        except Exception:
+            pass
