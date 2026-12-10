@@ -67,12 +67,10 @@ def effective_signal(key: str, cfg: Config) -> Signal:
     number = int(override.get("number", override.get(number_key, base.number)))
     if base.kind in {"cc", "note"} and not 0 <= number <= 127:
         raise ValueError(f"signals.{key}.{number_key} must be 0..127, got {number}")
-    return Signal(
-        key=key,
-        kind=base.kind,
-        number=number,
-        enabled=bool(override.get("enabled", base.enabled)),
-    )
+    enabled = override.get("enabled", base.enabled)
+    if not isinstance(enabled, bool):
+        raise ValueError(f"signals.{key}.enabled must be true or false, got {enabled!r}")
+    return Signal(key=key, kind=base.kind, number=number, enabled=enabled)
 
 
 def signal_channel(key: str, cfg: Config, default: int) -> int:

@@ -72,6 +72,35 @@ channel = 5
         with self.assertRaises(ValueError):
             Config(signals={"palm_x": {"channel": 99}}).validate()
 
+    def test_load_config_rejects_wrong_types(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.toml"
+            path.write_text('[midi]\nports = "NotAList"\n', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "list of strings"):
+                load_config(path)
+
+    def test_unknown_config_key_warns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.toml"
+            path.write_text("[midi]\nchanel_left = 3\n", encoding="utf-8")
+            with self.assertWarnsRegex(UserWarning, "unknown config key midi.chanel_left"):
+                load_config(path)
+
+    def test_unknown_signal_key_rejected(self):
+        with self.assertRaisesRegex(ValueError, "unknown signal"):
+            Config(signals={"palm_rol": {"cc": 3}}).validate()
+
+    def test_enabled_must_be_a_boolean(self):
+        cfg = Config(signals={"palm_x": {"enabled": "false"}})
+        with self.assertRaisesRegex(ValueError, "enabled"):
+            cfg.validate()
+        with self.assertRaisesRegex(ValueError, "enabled"):
+            effective_signal("palm_x", cfg)
+
+    def test_deadzone_upper_bound(self):
+        with self.assertRaisesRegex(ValueError, "deadzone"):
+            Config(deadzone=2.0).validate()
+
     def test_signal_number_validation(self):
         cfg = Config(signals={"palm_x": {"cc": 200}})
         # effective_signal remains defensive even if validation was bypassed.
