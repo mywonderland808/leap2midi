@@ -10,8 +10,22 @@ from pathlib import Path
 import mido
 
 from .config import Config, default_config_path, load_config
+from .daemon import ensure_running, start as daemon_start, status as daemon_status, stop as daemon_stop
 from .mapping import SIGNALS, HandMapper, effective_signal
 from .midi import MidiHub, list_ports
+
+LIFECYCLE_COMMANDS = {"start", "stop", "status"}
+
+
+def _daemon_command(command: str) -> int:
+    if command == "start":
+        state = daemon_start()
+    elif command == "stop":
+        state = daemon_stop()
+    else:
+        state = daemon_status()
+    print(state.as_text())
+    return 0
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -67,6 +81,9 @@ def _print_signals(cfg: Config) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] in LIFECYCLE_COMMANDS:
+        return _daemon_command(argv[0])
     args = _parser().parse_args(argv)
 
     if args.list_ports:
@@ -123,6 +140,23 @@ def main(argv: list[str] | None = None) -> int:
         print("MIDI outputs: " + ", ".join(hub.descriptions))
     else:
         print("MONITOR-ONLY: no MIDI ports configured; configure --port or --virtual to send MIDI")
+
+    try:
+        was_running = daemon_status().running
+        tracker_state = ensure_running()
+    except RuntimeError as exc:
+        print(f"Tracker error: {exc}", file=sys.stderr)
+        hub.close()
+        return 1
+    if not tracker_state.running:
+        print("Tracker is not running; run 'leap2midi start'", file=sys.stderr)
+        hub.close()
+        return 1
+    if not was_running and tracker_state.pid is not None:
+        print(
+            f"Tracker started (PID {tracker_state.pid}). Stop with 'leap2midi stop'.",
+            flush=True,
+        )
 
     from .tracker import LeapTracker  # imported late so port/signal listing works without tracker
 
