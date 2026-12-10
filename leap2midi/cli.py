@@ -32,6 +32,13 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="leap2midi",
         description="Map Leap Motion hand tracking to MIDI. No port is used unless configured.",
+        epilog=(
+            "Daemon commands (use instead of these options):\n"
+            "  leap2midi start   start the tracker daemon\n"
+            "  leap2midi stop    stop it (PID is verified)\n"
+            "  leap2midi status  show RUNNING/STOPPED, PID and log path"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--config", type=Path, help=f"config file (default: {default_config_path()})")
     parser.add_argument("--no-config", action="store_true", help="ignore any config file")
