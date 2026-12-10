@@ -26,6 +26,9 @@ LIFECYCLE_COMMANDS = {"start", "stop", "status", "restart"}
 # service stopped delivering tracking events (its camera stream stalled).
 NO_FIRST_FRAME_TIMEOUT = 10.0
 STALL_TIMEOUT = 5.0
+# The vendor service reboots a broken camera itself; give it time to finish
+# before we interfere with a daemon restart.
+VENDOR_REBOOT_WAIT = 45.0
 MAX_RECOVERIES = 1
 RECOVERY_PAUSE = 2.0
 
@@ -215,12 +218,14 @@ def _run_tracker(cfg: Config, hub: MidiHub) -> None:
     stop = threading.Event()
     callback_error: list[str] = []
     last_frame: float | None = None
+    phase = "normal"  # normal | vendor_wait | restarted_wait
 
     def on_frame(hands) -> None:
-        nonlocal last_frame
+        nonlocal last_frame, phase
         try:
             # Every tracking event counts, even one containing no hands.
             last_frame = time.monotonic()
+            phase = "normal"
             seen: set[str] = set()
             for label, hand in hands:
                 if label not in cfg.hands:
@@ -278,7 +283,7 @@ def _run_tracker(cfg: Config, hub: MidiHub) -> None:
             raise CliError(f"Could not start tracking: {exc}") from exc
         return new_tracker
 
-    recoveries = 0
+    restarts = 0
     try:
         tracker = connect()
         print("Tracking active. Press Ctrl+C to stop.", flush=True)
@@ -287,32 +292,50 @@ def _run_tracker(cfg: Config, hub: MidiHub) -> None:
             while not stop.is_set():
                 now = time.monotonic()
                 reference = last_frame if last_frame is not None else started_at
-                timeout = STALL_TIMEOUT if last_frame is not None else NO_FIRST_FRAME_TIMEOUT
+                if last_frame is not None:
+                    timeout = STALL_TIMEOUT
+                elif phase in {"vendor_wait", "restarted_wait"}:
+                    timeout = VENDOR_REBOOT_WAIT
+                else:
+                    timeout = NO_FIRST_FRAME_TIMEOUT
                 if now - reference > timeout:
-                    if recoveries >= MAX_RECOVERIES:
-                        raise CliError(
-                            "Tracking stalled again after a restart; replug the controller"
+                    if phase in {"vendor_wait", "restarted_wait"}:
+                        if restarts >= MAX_RECOVERIES:
+                            raise CliError(
+                                "Tracking stalled again after a restart; replug the controller"
+                            )
+                        restarts += 1
+                        print(
+                            "Tracker did not recover on its own; restarting the daemon once...",
+                            file=sys.stderr,
+                            flush=True,
                         )
-                    recoveries += 1
-                    print(
-                        "Tracking stalled; restarting the tracker once...",
-                        file=sys.stderr,
-                        flush=True,
-                    )
-                    _release_all(mapper, cfg, hub, pending)
-                    try:
-                        tracker.stop()
-                    except Exception:
-                        pass
-                    try:
-                        daemon_stop()
-                        time.sleep(RECOVERY_PAUSE)
-                        daemon_start()
-                        tracker = connect()
-                    except (RuntimeError, OSError, CliError) as exc:
-                        raise CliError(f"Tracker recovery failed: {exc}") from exc
+                        _release_all(mapper, cfg, hub, pending)
+                        try:
+                            tracker.stop()
+                        except Exception:
+                            pass
+                        try:
+                            daemon_stop()
+                            time.sleep(RECOVERY_PAUSE)
+                            daemon_start()
+                            tracker = connect()
+                        except (RuntimeError, OSError, CliError) as exc:
+                            raise CliError(f"Tracker recovery failed: {exc}") from exc
+                        phase = "restarted_wait"
+                    else:
+                        print(
+                            "Tracking stalled; waiting up to "
+                            f"{VENDOR_REBOOT_WAIT:.0f}s for the tracker to recover...",
+                            file=sys.stderr,
+                            flush=True,
+                        )
+                        # Do not restart yet: the vendor service may already be
+                        # rebooting the camera, and killing it mid-reboot makes
+                        # recovery much slower.
+                        phase = "vendor_wait"
                     last_frame = None
-                    started_at = time.monotonic()
+                    started_at = now
                     continue
                 if pending and (now - last_flush) >= 1.0 / cfg.max_hz:
                     for msg in list(pending.values()):

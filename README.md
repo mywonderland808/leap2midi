@@ -89,8 +89,9 @@ launcher environment is missing (for example, when calling
 
 The app releases held notes on Ctrl+C, SIGTERM or SIGHUP, so a hardware synth
 is not left with stuck notes when the process ends. If tracking stalls (no
-frames for 5 seconds), it releases notes and restarts the daemon once
-automatically; if the stream still does not return, it exits with a message
+frames for 5 seconds), it releases notes and first waits up to 45 seconds for
+the tracker to recover on its own; if needed it restarts the daemon once, then
+waits again. If the stream still does not return, it exits with a message
 asking you to replug the controller.
 
 ## Run

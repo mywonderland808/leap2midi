@@ -114,6 +114,7 @@ class CliTests(unittest.TestCase):
             clock[0] += 2.0
             return clock[0]
 
+        stderr = io.StringIO()
         with (
             patch.dict(sys.modules, {"leap2midi.tracker": fake_module}),
             patch("leap2midi.cli.time.monotonic", side_effect=monotonic),
@@ -121,10 +122,12 @@ class CliTests(unittest.TestCase):
             patch("leap2midi.cli.daemon_stop") as stop,
             patch("leap2midi.cli.daemon_start") as start,
             redirect_stdout(io.StringIO()),
-            redirect_stderr(io.StringIO()),
+            redirect_stderr(stderr),
         ):
             with self.assertRaisesRegex(CliError, "stalled again"):
                 _run_tracker(cfg, hub)
+        self.assertIn("waiting up to 45s", stderr.getvalue())
+        self.assertIn("restarting the daemon once", stderr.getvalue())
         stop.assert_called_once()
         start.assert_called_once()
 
