@@ -41,7 +41,7 @@ if [ "$(uname -m)" != "x86_64" ]; then
   echo "Only x86_64 is supported (vendor ships amd64 binaries)." >&2
   exit 1
 fi
-for cmd in curl ar tar python3 awk sha256sum pgrep; do
+for cmd in curl ar tar python3 awk sha256sum pgrep grep find; do
   command -v "$cmd" >/dev/null 2>&1 || { echo "Missing required command: $cmd" >&2; exit 1; }
 done
 
@@ -174,6 +174,10 @@ BUILT="$(find "$REPO/vendor/leapc-python-bindings/leapc-cffi/dist" -name '*.whl'
 
 # leap/__init__.py expects libLeapC.so.5 to exist; Hyperion ships .6.
 CFI="$REPO/vendor/leapc-python-bindings/leapc-cffi/src/leapc_cffi"
+# Replace a dangling symlink left by an interrupted install.
+if [ -L "$CFI/libLeapC.so.5" ] && [ ! -e "$CFI/libLeapC.so.5" ]; then
+  rm -f "$CFI/libLeapC.so.5"
+fi
 [ -e "$CFI/libLeapC.so.5" ] || ln -s libLeapC.so "$CFI/libLeapC.so.5"
 
 BIN="$SDK_ROOT/usr/bin/leapd"
@@ -192,7 +196,7 @@ LAUNCHER="$HOME/.local/bin/leap2midi"
   echo 'export LIBTRACK_EULA_ALWAYS_ACCEPTED=true'
   echo 'export LIBTRACK_DISABLE_CRASH_REPORTING=1'
   echo "export LIBTRACK_LDAT_DIR=\"$SDK_ROOT/usr/share/ultraleap\""
-  echo "\"$VENV/bin/python\" -m leap2midi \"\$@\""
+  echo "exec \"$VENV/bin/python\" -m leap2midi \"\$@\""
 } > "$LAUNCHER"
 chmod +x "$LAUNCHER"
 

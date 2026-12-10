@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import signal
 import sys
+import threading
 import time
+import tomllib
 from pathlib import Path
 
 import mido
 
+from . import __version__
 from .config import Config, default_config_path, load_config
 from .daemon import ensure_running, start as daemon_start, status as daemon_status, stop as daemon_stop
 from .mapping import SIGNALS, HandMapper, effective_signal
@@ -17,13 +21,39 @@ from .midi import MidiHub, list_ports
 LIFECYCLE_COMMANDS = {"start", "stop", "status"}
 
 
-def _daemon_command(command: str) -> int:
-    if command == "start":
-        state = daemon_start()
-    elif command == "stop":
-        state = daemon_stop()
-    else:
-        state = daemon_status()
+class CliError(Exception):
+    """An error shown as a short message instead of a traceback."""
+
+    def __init__(self, message: str, code: int = 1) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def _lifecycle_help() -> str:
+    return (
+        "Usage: leap2midi {start|stop|status}\n\n"
+        "  start   start the tracker daemon (idempotent)\n"
+        "  stop    stop it (the PID is verified before killing)\n"
+        "  status  show RUNNING/STOPPED, PID, uptime and log path"
+    )
+
+
+def _daemon_command(command: str, rest: list[str]) -> int:
+    if rest:
+        if rest in (["-h"], ["--help"]):
+            print(_lifecycle_help())
+            return 0
+        print(f"leap2midi {command} takes no arguments", file=sys.stderr)
+        return 2
+    try:
+        if command == "start":
+            state = daemon_start()
+        elif command == "stop":
+            state = daemon_stop()
+        else:
+            state = daemon_status()
+    except (RuntimeError, OSError) as exc:
+        raise CliError(f"Tracker error: {exc}") from exc
     print(state.as_text())
     return 0
 
@@ -40,6 +70,7 @@ def _parser() -> argparse.ArgumentParser:
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("--config", type=Path, help=f"config file (default: {default_config_path()})")
     parser.add_argument("--no-config", action="store_true", help="ignore any config file")
     parser.add_argument(
@@ -87,23 +118,7 @@ def _print_signals(cfg: Config) -> None:
     print("\nOverride with [signals.<key>] enabled/number or cc/note/channel in config.toml")
 
 
-def main(argv: list[str] | None = None) -> int:
-    argv = list(sys.argv[1:] if argv is None else argv)
-    if argv and argv[0] in LIFECYCLE_COMMANDS:
-        return _daemon_command(argv[0])
-    args = _parser().parse_args(argv)
-
-    if args.list_ports:
-        ports = list_ports()
-        print("MIDI output ports:")
-        for port in ports:
-            print(f"  {port}")
-        if not ports:
-            print("  (none)")
-        return 0
-
-    cfg = Config() if args.no_config else load_config(args.config)
-
+def _apply_overrides(cfg: Config, args: argparse.Namespace) -> None:
     if args.port:
         cfg.ports = args.port
     if args.virtual:
@@ -127,6 +142,129 @@ def main(argv: list[str] | None = None) -> int:
     if args.debug:
         cfg.debug = True
 
+
+def _run_tracker(cfg: Config, hub: MidiHub) -> None:
+    """Run the tracking loop until Ctrl+C, SIGTERM, SIGHUP or a callback error."""
+    mapper = HandMapper(cfg)
+    pending: dict[str, mido.Message] = {}
+    last_flush = 0.0
+    stop = threading.Event()
+    callback_error: list[str] = []
+
+    def on_frame(hands) -> None:
+        try:
+            seen: set[str] = set()
+            for label, hand in hands:
+                if label not in cfg.hands:
+                    continue
+                if float(hand.confidence) < cfg.min_confidence:
+                    continue
+                seen.add(label)
+                channel = cfg.channel_left if label == "L" else cfg.channel_right
+                for key, msg in mapper.map(label, channel, hand):
+                    if cfg.debug:
+                        print(f"[{label}] {key}: {msg}", flush=True)
+                    pending[key] = msg
+            for label, channel in (("L", cfg.channel_left), ("R", cfg.channel_right)):
+                if label in seen:
+                    continue
+                for key, msg in mapper.release(label, channel):
+                    if cfg.debug:
+                        print(f"[{label}] release: {msg}", flush=True)
+                    pending[key] = msg
+        except Exception as exc:  # LeapC swallows callback exceptions; surface them here
+            if not callback_error:
+                callback_error.append(f"tracking callback failed: {exc}")
+                print(callback_error[0], file=sys.stderr, flush=True)
+            stop.set()
+
+    def handle_signal(signum: int, _frame) -> None:
+        print(f"\nReceived signal {signum}; stopping...", file=sys.stderr, flush=True)
+        stop.set()
+
+    old_handlers: dict[int, object] = {}
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        try:
+            old_handlers[sig] = signal.signal(sig, handle_signal)
+        except ValueError:
+            pass  # signal handlers can only be installed in the main thread
+
+    try:
+        # Imported late so port/signal listing works without the vendor bindings.
+        try:
+            from .tracker import LeapTracker
+        except (ImportError, RuntimeError, OSError) as exc:
+            raise CliError(f"Could not load tracking bindings: {exc}") from exc
+        try:
+            tracker = LeapTracker(on_frame, mode=cfg.mode)
+        except (RuntimeError, ValueError) as exc:
+            raise CliError(f"Could not initialise tracking: {exc}") from exc
+
+        print(f"Connecting to hand tracking service ({cfg.mode} mode)...", flush=True)
+        try:
+            tracker.start()
+        except (RuntimeError, OSError, ValueError) as exc:
+            try:
+                tracker.stop()
+            except Exception:
+                pass
+            raise CliError(f"Could not start tracking: {exc}") from exc
+
+        print("Tracking active. Press Ctrl+C to stop.", flush=True)
+        try:
+            while not stop.is_set():
+                now = time.monotonic()
+                if pending and (now - last_flush) >= 1.0 / cfg.max_hz:
+                    for msg in list(pending.values()):
+                        hub.send(msg)
+                    pending.clear()
+                    last_flush = now
+                time.sleep(0.005)
+            if callback_error:
+                raise CliError(callback_error[0])
+        except KeyboardInterrupt:
+            print("\nStopping...", flush=True)
+        finally:
+            # Best-effort note-off: a stuck note on a hardware synth is worse
+            # than a redundant message. MidiHub.send() never raises.
+            for label, channel in (("L", cfg.channel_left), ("R", cfg.channel_right)):
+                for _key, msg in mapper.release(label, channel):
+                    hub.send(msg)
+            for msg in list(pending.values()):
+                hub.send(msg)
+            try:
+                tracker.stop()
+            except Exception as exc:
+                print(f"Tracker shutdown error: {exc}", file=sys.stderr)
+    finally:
+        for sig, handler in old_handlers.items():
+            try:
+                signal.signal(sig, handler)
+            except ValueError:
+                pass
+
+
+def _run_app(argv: list[str]) -> int:
+    args = _parser().parse_args(argv)
+
+    if args.list_ports:
+        try:
+            ports = list_ports()
+        except (OSError, RuntimeError) as exc:
+            raise CliError(f"MIDI error: {exc}", 2) from exc
+        print("MIDI output ports:")
+        for port in ports:
+            print(f"  {port}")
+        if not ports:
+            print("  (none)")
+        return 0
+
+    try:
+        cfg = Config() if args.no_config else load_config(args.config)
+    except (ValueError, OSError, tomllib.TOMLDecodeError) as exc:
+        raise CliError(f"Configuration error: {exc}", 2) from exc
+    _apply_overrides(cfg, args)
+
     if args.list_signals:
         _print_signals(cfg)
         return 0
@@ -134,91 +272,47 @@ def main(argv: list[str] | None = None) -> int:
     try:
         cfg.validate()
     except ValueError as exc:
-        print(f"Configuration error: {exc}", file=sys.stderr)
-        return 2
+        raise CliError(f"Configuration error: {exc}", 2) from exc
 
     try:
         hub = MidiHub(cfg)
     except (ValueError, OSError) as exc:
-        print(f"MIDI error: {exc}", file=sys.stderr)
-        return 2
-
-    if hub.descriptions:
-        print("MIDI outputs: " + ", ".join(hub.descriptions))
-    else:
-        print("MONITOR-ONLY: no MIDI ports configured; configure --port or --virtual to send MIDI")
+        raise CliError(f"MIDI error: {exc}", 2) from exc
 
     try:
-        was_running = daemon_status().running
-        tracker_state = ensure_running()
-    except RuntimeError as exc:
-        print(f"Tracker error: {exc}", file=sys.stderr)
-        hub.close()
-        return 1
-    if not tracker_state.running:
-        print("Tracker is not running; run 'leap2midi start'", file=sys.stderr)
-        hub.close()
-        return 1
-    if not was_running and tracker_state.pid is not None:
-        print(
-            f"Tracker started (PID {tracker_state.pid}). Stop with 'leap2midi stop'.",
-            flush=True,
-        )
+        if hub.descriptions:
+            print("MIDI outputs: " + ", ".join(hub.descriptions))
+        else:
+            print("MONITOR-ONLY: no MIDI ports configured; configure --port or --virtual to send MIDI")
 
-    from .tracker import LeapTracker  # imported late so port/signal listing works without tracker
+        try:
+            was_running = daemon_status().running
+            tracker_state = ensure_running()
+        except (RuntimeError, OSError) as exc:
+            raise CliError(f"Tracker error: {exc}") from exc
+        if not tracker_state.running:
+            raise CliError("Tracker is not running; run 'leap2midi start'")
+        if not was_running and tracker_state.pid is not None:
+            print(
+                f"Tracker started (PID {tracker_state.pid}). Stop with 'leap2midi stop'.",
+                flush=True,
+            )
 
-    mapper = HandMapper(cfg)
-    pending: dict[str, mido.Message] = {}
-    last_flush = 0.0
-
-    def on_frame(hands) -> None:
-        seen: set[str] = set()
-        for label, hand in hands:
-            if label not in cfg.hands:
-                continue
-            if float(hand.confidence) < cfg.min_confidence:
-                continue
-            seen.add(label)
-            channel = cfg.channel_left if label == "L" else cfg.channel_right
-            for key, msg in mapper.map(label, channel, hand):
-                if cfg.debug:
-                    print(f"[{label}] {key}: {msg}", flush=True)
-                pending[key] = msg
-        for label, channel in (("L", cfg.channel_left), ("R", cfg.channel_right)):
-            if label in seen:
-                continue
-            for key, msg in mapper.release(label, channel):
-                if cfg.debug:
-                    print(f"[{label}] release: {msg}", flush=True)
-                pending[key] = msg
-
-    tracker = LeapTracker(on_frame, mode=cfg.mode)
-    print(f"Connecting to hand tracking service ({cfg.mode} mode)...", flush=True)
-    try:
-        tracker.start()
-    except (RuntimeError, OSError) as exc:
-        print(f"Could not start tracking: {exc}", file=sys.stderr)
-        hub.close()
-        return 1
-
-    print("Tracking active. Press Ctrl+C to stop.", flush=True)
-    try:
-        while True:
-            now = time.monotonic()
-            if pending and (now - last_flush) >= 1.0 / cfg.max_hz:
-                for msg in list(pending.values()):
-                    hub.send(msg)
-                pending.clear()
-                last_flush = now
-            time.sleep(0.005)
-    except KeyboardInterrupt:
-        print("\nStopping...", flush=True)
+        _run_tracker(cfg, hub)
     finally:
-        for label, channel in (("L", cfg.channel_left), ("R", cfg.channel_right)):
-            for _key, msg in mapper.release(label, channel):
-                hub.send(msg)
-        for msg in list(pending.values()):
-            hub.send(msg)
-        tracker.stop()
         hub.close()
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    try:
+        if argv and argv[0] in LIFECYCLE_COMMANDS:
+            return _daemon_command(argv[0], argv[1:])
+        return _run_app(argv)
+    except CliError as exc:
+        print(exc, file=sys.stderr)
+        return exc.code
+    except KeyboardInterrupt:
+        print("\nStopping...", file=sys.stderr)
+        return 0
