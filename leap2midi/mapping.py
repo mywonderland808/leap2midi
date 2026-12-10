@@ -55,6 +55,9 @@ def _build_signals() -> tuple[Signal, ...]:
 
 SIGNALS = _build_signals()
 SIGNAL_BY_KEY = {signal.key: signal for signal in SIGNALS}
+# Signals derived from a full circle: their normalised value wraps at the
+# -pi/+pi boundary and must be smoothed along the shorter arc.
+ANGLE_SIGNALS = frozenset({"palm_roll", "palm_pitch", "palm_yaw"})
 
 
 def effective_signal(key: str, cfg: Config) -> Signal:
@@ -121,7 +124,8 @@ def _finger_extension(digit) -> float:
     if na == 0 or nb == 0:
         return 1.0
     dot = (ax * bx + ay * by + az * bz) / (na * nb)
-    return 1.0 - _norm_angle(math.acos(max(-1.0, min(1.0, dot))))
+    angle = math.acos(max(-1.0, min(1.0, dot)))
+    return 1.0 - angle / math.pi
 
 
 def extract_values(hand, cfg: Config) -> dict[str, float | bool]:
@@ -189,17 +193,26 @@ class HandMapper:
 
             state = self._smoothed.setdefault(label, {})
             previous = state.get(key)
-            current = float(value) if previous is None else previous + self.cfg.smoothing * (float(value) - previous)
+            raw = float(value)
+            # For circular signals, unwrap the raw value to the branch closest
+            # to the previous EMA. Otherwise crossing -pi/+pi would make the
+            # smoothing sweep through the whole CC range (0 <-> 127).
+            if previous is not None and key in ANGLE_SIGNALS:
+                raw = min((raw - 1.0, raw, raw + 1.0), key=lambda candidate: abs(candidate - previous))
+            current = raw if previous is None else previous + self.cfg.smoothing * (raw - previous)
             state[key] = current
             if previous is not None and abs(current - previous) < self.cfg.deadzone:
                 continue
+            # Emit a value in [0, 1) for circular signals; keep the unwrapped
+            # value as state so the next frame can still unwrap correctly.
+            emitted = current % 1.0 if key in ANGLE_SIGNALS else current
 
             if signal.kind == "cc":
                 msg = mido.Message(
                     "control_change",
                     channel=channel - 1,
                     control=signal.number,
-                    value=int(round(current * 127)),
+                    value=int(round(emitted * 127)),
                 )
             elif signal.kind == "pitch":
                 msg = mido.Message(

@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 
 from leap2midi.config import Config
-from leap2midi.mapping import HandMapper, extract_values
+from leap2midi.mapping import FINGER_NAMES, HandMapper, extract_values
 
 
 class Vector:
@@ -84,6 +84,43 @@ class MappingTests(unittest.TestCase):
         self.assertTrue(any(msg.type == "control_change" for _key, msg in first))
         second = mapper.map("L", 1, Hand())
         self.assertFalse(any(msg.type == "control_change" for _key, msg in second))
+
+    def test_finger_curl_spans_full_range(self):
+        cfg = Config()
+        straight = extract_values(Hand(), cfg)
+        for name in FINGER_NAMES:
+            self.assertAlmostEqual(straight[f"finger_ext_{name}"], 1.0)
+
+        hand = Hand()
+        for digit in hand.digits:
+            digit.distal.prev_joint = Vector(0, 10, 0)
+            digit.distal.next_joint = Vector(0, 0, 0)
+        curled = extract_values(hand, cfg)
+        for name in FINGER_NAMES:
+            self.assertAlmostEqual(curled[f"finger_ext_{name}"], 0.0)
+
+    def test_angle_wrap_does_not_sweep_cc_range(self):
+        cfg = Config()
+        cfg.smoothing = 0.5
+        cfg.deadzone = 0.0
+        mapper = HandMapper(cfg)
+
+        def hand(w, x):
+            result = Hand()
+            result.palm.orientation = Quaternion(w=w, x=x)
+            return result
+
+        # Roll just below +pi, then just above -pi: the shortest path is tiny.
+        mapper.map("L", 1, hand(0.001, 1.0))
+        mapper.map("L", 1, hand(0.001, 1.0))
+        second = mapper.map("L", 1, hand(0.001, -1.0))
+        values = [
+            msg.value
+            for _key, msg in second
+            if msg.type == "control_change" and msg.control == 4
+        ]
+        self.assertTrue(values)
+        self.assertTrue(all(value <= 8 or value >= 119 for value in values), values)
 
     def test_signal_overrides(self):
         cfg = Config()
