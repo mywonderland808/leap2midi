@@ -85,9 +85,17 @@ remove_path() {
   done
 }
 
-# Stop a tracker started by the launcher.
+# Stop the daemon through its own CLI (verifies the PID before killing).
+LAUNCHER="$HOME/.local/bin/leap2midi"
 BIN="$DATA/ultraleap/usr/bin/leapd"
-if pgrep -f "^$BIN$" >/dev/null 2>&1; then
+if [ -x "$LAUNCHER" ] && "$LAUNCHER" status 2>/dev/null | grep -q 'RUNNING'; then
+  if [ "$DRY" -eq 1 ]; then
+    echo "WOULD stop tracker via: $LAUNCHER stop"
+  else
+    "$LAUNCHER" stop || true
+    echo "stopped tracker"
+  fi
+elif pgrep -f "^$BIN$" >/dev/null 2>&1; then
   if [ "$DRY" -eq 1 ]; then
     echo "WOULD stop running tracker: $BIN"
   else

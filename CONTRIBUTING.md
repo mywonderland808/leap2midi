@@ -24,6 +24,8 @@ read and accept the Ultraleap EULA.
   generated build artifacts.
 - Keep MIDI mapping decisions in `config.py` / `mapping.py` so the v2 TUI can
   reuse the same core modules.
+- Tracker lifecycle lives in `daemon.py`; use `leap2midi start|stop|status`
+  instead of spawning `leapd` ad hoc.
 - Update `README.md` when flags, defaults, or install steps change.
 
 ## Reporting issues
