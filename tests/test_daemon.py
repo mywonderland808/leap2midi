@@ -57,6 +57,51 @@ class DaemonTests(unittest.TestCase):
         self.assertFalse(daemon.stop().running)
         self.assertFalse(daemon.pid_path().exists())
 
+    def test_status_text_includes_log_path(self):
+        state = daemon.DaemonStatus()
+        self.assertIn("STOPPED", state.as_text())
+        self.assertIn(str(daemon.log_path()), state.as_text())
+
+    def test_status_is_unavailable_without_environment(self):
+        env = os.environ.copy()
+        env.pop("LIBTRACK_LDAT_DIR", None)
+        env.pop("LEAP2MIDI_LEAPD", None)
+        with patch.dict(os.environ, env, clear=True):
+            state = daemon.status()
+        self.assertTrue(state.error)
+        self.assertIn("UNAVAILABLE", state.as_text())
+
+    def test_uptime_uses_proc_start_time(self):
+        age = daemon._uptime(os.getpid())
+        self.assertGreaterEqual(age, 0.0)
+        self.assertLess(age, 3600.0)
+
+    def test_find_running_pids_detects_this_process(self):
+        with patch.dict(os.environ, {"LEAP2MIDI_LEAPD": sys.executable}):
+            binary = daemon.binary_path()
+            self.assertIn(os.getpid(), daemon.find_running_pids(binary))
+
+    def test_wait_ready_only_accepts_new_log_output(self):
+        log = daemon.log_path()
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text(daemon.READY_MARKER + "\n", encoding="utf-8")
+        offset = log.stat().st_size
+
+        class FakeProc:
+            def poll(self):
+                return None
+
+        self.assertFalse(daemon._wait_ready(log, offset, FakeProc(), timeout=0.3))
+        with log.open("a", encoding="utf-8") as handle:
+            handle.write(daemon.READY_MARKER + "\n")
+        self.assertTrue(daemon._wait_ready(log, offset, FakeProc(), timeout=0.3))
+
+    def test_start_reports_early_exit(self):
+        with patch.dict(os.environ, {"LEAP2MIDI_LEAPD": "/bin/false"}):
+            with self.assertRaisesRegex(RuntimeError, "exited with code"):
+                daemon.start()
+        self.assertFalse(daemon.pid_path().exists())
+
 
 if __name__ == "__main__":
     unittest.main()
