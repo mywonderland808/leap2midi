@@ -103,8 +103,10 @@ def _euler(q) -> tuple[float, float, float]:
     return roll, pitch, yaw
 
 
-def _norm_angle(radians: float) -> float:
-    return _clamp01((radians + math.pi) / (2.0 * math.pi))
+def _norm_angle(radians: float, key: str, cfg: Config) -> float:
+    """Map a rotation in radians to 0..1 using the configured axis limits."""
+    low, high = cfg.limits.get(key, (-math.pi, math.pi))
+    return _clamp01((radians - low) / (high - low))
 
 
 def _finger_extension(digit) -> float:
@@ -138,9 +140,9 @@ def extract_values(hand, cfg: Config) -> dict[str, float | bool]:
         "palm_x": _norm(x, "x", cfg),
         "palm_y": _norm(y, "y", cfg),
         "palm_z": _norm(z, "z", cfg),
-        "palm_roll": _norm_angle(roll),
-        "palm_pitch": _norm_angle(pitch),
-        "palm_yaw": _norm_angle(yaw),
+        "palm_roll": _norm_angle(roll, "roll", cfg),
+        "palm_pitch": _norm_angle(pitch, "pitch", cfg),
+        "palm_yaw": _norm_angle(yaw, "yaw", cfg),
         "palm_speed": _norm(speed, "speed", cfg),
         "pinch": _clamp01(float(hand.pinch_strength)),
         "grab": _clamp01(float(hand.grab_strength)),

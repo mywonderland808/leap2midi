@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import unittest
 
 from leap2midi.config import Config
@@ -98,6 +99,17 @@ class MappingTests(unittest.TestCase):
         curled = extract_values(hand, cfg)
         for name in FINGER_NAMES:
             self.assertAlmostEqual(curled[f"finger_ext_{name}"], 0.0)
+
+    def test_angle_limits_rescale_rotation(self):
+        cfg = Config()
+        cfg.limits["roll"] = (-0.5, 0.5)
+        hand = Hand()
+        hand.palm.orientation = Quaternion(w=math.cos(0.25), x=math.sin(0.25))
+        self.assertAlmostEqual(extract_values(hand, cfg)["palm_roll"], 1.0)
+
+        cfg.limits["pitch"] = (-0.25, 0.25)
+        hand.palm.orientation = Quaternion(w=1.0)
+        self.assertAlmostEqual(extract_values(hand, cfg)["palm_pitch"], 0.5)
 
     def test_angle_wrap_does_not_sweep_cc_range(self):
         cfg = Config()

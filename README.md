@@ -152,6 +152,12 @@ Default mapping (left hand → channel 1, right hand → channel 2):
 Continuous values are normalised to the `[limits]` interaction box, smoothed
 with an EMA, filtered by a deadzone, and rate-limited to `max_hz`.
 
+`[limits]` also accepts `roll`, `pitch` and `yaw` in radians. They default to
+the full `-π..+π` circle, which compresses ordinary wrist motion into a small
+part of the CC range. Narrow them to calibrate a control, for example
+`roll = [-1.0, 1.2]` and `pitch = [-0.3, 0.3]`; values outside the range are
+clamped. `yaw` usually needs little or no narrowing.
+
 ## Troubleshooting
 
 - **No tracking values in `--debug`:** check the service log at

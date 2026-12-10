@@ -10,6 +10,7 @@ Callers must invoke :meth:`Config.validate` after applying CLI overrides;
 
 from __future__ import annotations
 
+import math
 import os
 import tomllib
 import warnings
@@ -21,7 +22,7 @@ TOP_LEVEL_KEYS = {"midi", "tracker", "processing", "limits", "signals", "debug"}
 MIDI_KEYS = {"ports", "virtual", "hands", "channel_left", "channel_right"}
 TRACKER_KEYS = {"mode", "min_confidence"}
 PROCESSING_KEYS = {"smoothing", "deadzone", "max_hz"}
-LIMIT_KEYS = {"x", "y", "z", "speed"}
+LIMIT_KEYS = {"x", "y", "z", "speed", "roll", "pitch", "yaw"}
 
 
 def default_config_path() -> Path:
@@ -67,6 +68,10 @@ class Config:
             "y": (0.0, 400.0),
             "z": (-100.0, 100.0),
             "speed": (0.0, 2000.0),
+            # Angles are in radians; the defaults span the full +/-pi circle.
+            "roll": (-math.pi, math.pi),
+            "pitch": (-math.pi, math.pi),
+            "yaw": (-math.pi, math.pi),
         }
     )
     smoothing: float = 0.35
