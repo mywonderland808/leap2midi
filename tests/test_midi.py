@@ -46,47 +46,47 @@ class MidiHubTests(unittest.TestCase):
         self.assertTrue(first.closed)
 
     def test_ambiguous_partial_port_name_is_rejected(self):
-        cfg = Config(ports=["mio10 DIN"])
+        cfg = Config(ports=["Port"])
         with patch(
             "leap2midi.midi.mido.get_output_names",
-            return_value=["mio10 DIN 1", "mio10 DIN 10"],
+            return_value=["Port 1", "Port 10"],
         ):
             with self.assertRaisesRegex(ValueError, "ambiguous"):
                 MidiHub(cfg)
 
     def test_exact_name_wins_over_partial_matches(self):
-        port = FakePort("mio10 DIN 1")
-        cfg = Config(ports=["mio10 DIN 1"])
+        port = FakePort("Port 1")
+        cfg = Config(ports=["Port 1"])
         with (
             patch(
                 "leap2midi.midi.mido.get_output_names",
-                return_value=["mio10 DIN 1", "mio10 DIN 10"],
+                return_value=["Port 1", "Port 10"],
             ),
             patch("leap2midi.midi.mido.open_output", return_value=port),
         ):
             hub = MidiHub(cfg)
-        self.assertEqual(hub.descriptions, ["port 'mio10 DIN 1'"])
+        self.assertEqual(hub.descriptions, ["port 'Port 1'"])
         hub.close()
         self.assertTrue(port.closed)
 
     def test_partial_name_does_not_match_longer_port_number(self):
-        port = FakePort("mio10:mio10 DIN 1 24:0")
+        port = FakePort("Midi:Port 1 1:0")
         opened: list[str] = []
 
         def open_output(name, **_kwargs):
             opened.append(name)
             return port
 
-        cfg = Config(ports=["mio10 DIN 1"])
+        cfg = Config(ports=["Port 1"])
         with (
             patch(
                 "leap2midi.midi.mido.get_output_names",
-                return_value=["mio10:mio10 DIN 1 24:0", "mio10:mio10 DIN 10 24:9"],
+                return_value=["Midi:Port 1 1:0", "Midi:Port 10 1:9"],
             ),
             patch("leap2midi.midi.mido.open_output", side_effect=open_output),
         ):
             MidiHub(cfg)
-        self.assertEqual(opened, ["mio10:mio10 DIN 1 24:0"])
+        self.assertEqual(opened, ["Midi:Port 1 1:0"])
 
     def test_send_errors_are_rate_limited(self):
         port = FakePort("dead", fail_send=True)

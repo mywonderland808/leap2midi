@@ -21,8 +21,8 @@ config entry, the app runs in monitor-only mode and sends no MIDI.
 ## Requirements
 
 - **Linux x86_64** with glibc (the vendor binary is amd64 only; ARM is not
-  supported). Tested on Arch/CachyOS; the `.deb` is extracted, so no `dpkg` is
-  needed and any glibc x86_64 distro should work.
+  supported). The `.deb` is extracted, so no `dpkg` is needed and any glibc
+  x86_64 distribution should work.
 - **Python 3.11+** (`config.py` uses `tomllib`).
 - An original Leap Motion Controller (`f182:0003`). Leap Motion Controller 2,
   SIR170 and 3Di are **not** tested.
@@ -155,7 +155,7 @@ with an EMA, filtered by a deadzone, and rate-limited to `max_hz`.
 `[limits]` also accepts `roll`, `pitch` and `yaw` in radians. They default to
 the full `-π..+π` circle, which compresses ordinary wrist motion into a small
 part of the CC range. Narrow them to calibrate a control, for example
-`roll = [-1.0, 1.2]` and `pitch = [-0.3, 0.3]`; values outside the range are
+`roll = [-1.0, 1.0]` and `pitch = [-0.5, 0.5]`; values outside the range are
 clamped. `yaw` usually needs little or no narrowing.
 
 ## Troubleshooting

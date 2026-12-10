@@ -51,7 +51,7 @@ class MidiHub:
             return mido.open_output(name)
 
         def ends_on_boundary(candidate: str) -> bool:
-            """Avoid matching 'DIN 1' against 'DIN 10'."""
+            """Avoid matching 'Port 1' against 'Port 10'."""
             lower = candidate.lower()
             index = lower.find(needle)
             while index != -1:
