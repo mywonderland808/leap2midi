@@ -40,18 +40,37 @@ class MidiHub:
 
     @staticmethod
     def _open_named(name: str, available: list[str]):
-        matches = [candidate for candidate in available if name.lower() in candidate.lower()]
+        needle = name.lower()
+        matches = [candidate for candidate in available if needle in candidate.lower()]
         if not matches:
             raise ValueError(
                 f"MIDI output port {name!r} not found. Available: "
                 + (", ".join(repr(p) for p in available) or "(none)")
             )
-        if len(matches) > 1 and name not in matches:
+        if name in matches:
+            return mido.open_output(name)
+
+        def ends_on_boundary(candidate: str) -> bool:
+            """Avoid matching 'DIN 1' against 'DIN 10'."""
+            lower = candidate.lower()
+            index = lower.find(needle)
+            while index != -1:
+                end = index + len(needle)
+                if end == len(lower) or not lower[end].isalnum():
+                    return True
+                index = lower.find(needle, index + 1)
+            return False
+
+        token_matches = [candidate for candidate in matches if ends_on_boundary(candidate)]
+        if len(token_matches) > 1:
             raise ValueError(
                 f"MIDI output port {name!r} is ambiguous; matches: "
-                + ", ".join(repr(p) for p in matches)
+                + ", ".join(repr(p) for p in token_matches)
             )
-        return mido.open_output(name)
+        # A single word-boundary match wins; otherwise keep RtMidi's legacy
+        # behaviour of opening the first substring match.
+        chosen = token_matches[0] if token_matches else matches[0]
+        return mido.open_output(chosen)
 
     @property
     def descriptions(self) -> list[str]:
